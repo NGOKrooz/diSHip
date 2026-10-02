@@ -1,0 +1,291 @@
+// gooChop - initial data model
+// Money is always stored as integer kobo (NGN minor unit), never float.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  VENDOR
+  RIDER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  PREPARING
+  READY
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  PENDING
+  ASSIGNED
+  ACCEPTED
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  PAYSTACK
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+// Auth model: CUSTOMER/VENDOR/RIDER authenticate via phone -> OTP -> JWT
+// (OTP codes themselves live in Redis, never in Postgres). ADMIN authenticates
+// via email + password -> JWT. passwordHash is optional because only ADMIN
+// users set one; phoneVerifiedAt is optional because it is only populated
+// once the phone number has completed OTP verification at least once.
+
+model User {
+  id              String    @id @default(cuid())
+  phone           String    @unique
+  email           String?   @unique
+  passwordHash    String?
+  phoneVerifiedAt DateTime?
+  fullName        String?
+  role            UserRole
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  vendor        Vendor?
+  rider         Rider?
+  addresses     Address[]
+  orders        Order[]              @relation("CustomerOrders")
+  reviews       Review[]
+  statusChanges OrderStatusHistory[] @relation("ChangedByUser")
+
+  @@index([role])
+}
+
+// ---------------------------------------------------------------------------
+// Vendors & menu
+// ---------------------------------------------------------------------------
+
+model Vendor {
+  id           String   @id @default(cuid())
+  ownerId      String   @unique
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  businessName String
+  description  String?
+  address      String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  menuItems MenuItem[]
+  orders    Order[]
+
+  @@index([isActive])
+}
+
+model MenuItem {
+  id          String   @id @default(cuid())
+  vendorId    String
+  vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  name        String
+  description String?
+  priceKobo   Int
+  isAvailable Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orderItems OrderItem[]
+
+  @@index([vendorId])
+}
+
+// ---------------------------------------------------------------------------
+// Riders
+// ---------------------------------------------------------------------------
+
+model Rider {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  isActive  Boolean  @default(true)
+  isOnline  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  deliveries Delivery[]
+
+  @@index([isOnline])
+}
+
+// ---------------------------------------------------------------------------
+// Addresses
+// ---------------------------------------------------------------------------
+
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  label     String?
+  line1     String
+  line2     String?
+  city      String   @default("Kabba")
+  state     String   @default("Kogi")
+  latitude  Float?
+  longitude Float?
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  orders Order[]
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Orders
+// ---------------------------------------------------------------------------
+
+model Order {
+  id                String  @id @default(cuid())
+  customerId        String
+  customer          User    @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  vendorId          String
+  vendor            Vendor  @relation(fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  deliveryAddressId String
+  deliveryAddress   Address @relation(fields: [deliveryAddressId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  status OrderStatus @default(PENDING)
+
+  subtotalKobo    Int
+  deliveryFeeKobo Int
+  totalKobo       Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items         OrderItem[]
+  delivery      Delivery?
+  payment       Payment?
+  review        Review?
+  statusHistory OrderStatusHistory[]
+
+  @@index([status])
+  @@index([vendorId])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id             String   @id @default(cuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  menuItemId     String
+  menuItem       MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  // Snapshot of the menu item's name at order time, so a historical order
+  // stays readable even after the MenuItem is renamed, deactivated, or
+  // (structurally impossible via Restrict, but future-proofed) deleted.
+  itemName       String
+  quantity       Int
+  unitPriceKobo  Int
+  totalPriceKobo Int
+
+  @@index([orderId])
+  @@index([menuItemId])
+}
+
+// ---------------------------------------------------------------------------
+// Delivery
+// ---------------------------------------------------------------------------
+// One Delivery per Order (1:1), Delivery optionally references the assigned
+// Rider (0/1:1). Order never stores riderId directly - Delivery is the single
+// source of truth for "who is delivering this order right now."
+
+model Delivery {
+  id      String @id @default(cuid())
+  orderId String @unique
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  riderId String?
+  rider   Rider?  @relation(fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  status DeliveryStatus @default(PENDING)
+
+  assignedAt    DateTime?
+  acceptedAt    DateTime?
+  pickedUpAt    DateTime?
+  deliveredAt   DateTime?
+  cancelledAt   DateTime?
+  failureReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([riderId])
+  @@index([status])
+}
+
+model OrderStatusHistory {
+  id          String       @id @default(cuid())
+  orderId     String
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  changedById String?
+  changedBy   User?        @relation("ChangedByUser", fields: [changedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  note        String?
+  createdAt   DateTime     @default(now())
+
+  @@index([orderId])
+}
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+
+model Payment {
+  id         String          @id @default(cuid())
+  orderId    String          @unique
+  order      Order           @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  provider   PaymentProvider @default(PAYSTACK)
+  reference  String          @unique
+  amountKobo Int
+  status     PaymentStatus   @default(PENDING)
+  paidAt     DateTime?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@index([status])
+  @@index([reference])
+}
+
+// ---------------------------------------------------------------------------
+// Reviews
+// ---------------------------------------------------------------------------
+
+model Review {
+  id        String   @id @default(cuid())
+  orderId   String   @unique
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+
+  @@index([authorId])
+}

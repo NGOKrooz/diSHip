@@ -1,0 +1,38 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: goochop-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: goochop
+      POSTGRES_PASSWORD: goochop
+      POSTGRES_DB: goochop_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - goochop-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U goochop -d goochop_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: goochop-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - goochop-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  goochop-postgres-data:
+  goochop-redis-data:
