@@ -43,8 +43,8 @@ protection.
 
 | Key | Application restriction | API restriction | Lives in |
 |---|---|---|---|
-| Android | Android apps: both package names + SHA-1 of debug, release **and Play App Signing** certificates | Maps SDK for Android | `android/local.properties` -> manifest placeholder (not in Git) |
-| iOS | iOS apps: both bundle IDs | Maps SDK for iOS | `ios/Flutter/Secrets.xcconfig` (not in Git) |
+| Android | Android apps: `com.diship.customer` and `com.diship.vendor` + SHA-1 of debug, release **and Play App Signing** certificates | Maps SDK for Android | `android/local.properties` -> manifest placeholder (not in Git) |
+| iOS | iOS apps: `com.diship.customer` and `com.diship.vendor` | Maps SDK for iOS | `ios/Flutter/Secrets.xcconfig` (not in Git) |
 | Browser - customer/vendor web | HTTP referrers: the customer and vendor web domains (dev key: `http://localhost:*`) | Maps JavaScript API | `web/index.html`, injected at build time |
 | Browser - admin | HTTP referrers: admin domain(s) on Vercel, incl. preview domains if used | Maps JavaScript API | `VITE_GOOGLE_MAPS_BROWSER_KEY` (Vercel env var) |
 | Server | IP addresses, if the Render service has stable outbound IPs; otherwise API restriction + quotas only | Geocoding API (later also Routes API) | `GOOGLE_MAPS_SERVER_KEY` (API env only) |
@@ -52,8 +52,8 @@ protection.
 Rules:
 - The server key is never used in, or shipped to, any client.
 - No key is left unrestricted, including dev keys.
-- Package names / bundle IDs must be final before restricting the keys (see
-  `docs/flutter-platforms.md`).
+- Package names / bundle IDs are final (`com.diship.customer`,
+  `com.diship.vendor`; see `docs/flutter-platforms.md`).
 
 ## Platform setup (implementation phase)
 

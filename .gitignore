@@ -58,6 +58,10 @@ apps/*/android/key.properties
 *.p12
 *.mobileprovision
 
+# Database backups (personal data) and Codespaces tool installs
+/backups/
+/.tools/
+
 # Editors / OS
 .vscode/*
 !.vscode/extensions.json

@@ -1,0 +1,64 @@
+{
+  // GitHub Codespaces environment for diSHip. Guide: docs/cloud-development.md
+  "name": "diSHip",
+
+  // GitHub's default Codespaces image: its storage is not billed against the
+  // Codespaces storage quota (only the repository and what we add on top).
+  "image": "mcr.microsoft.com/devcontainers/universal:2",
+
+  // Smallest practical machine (2 cores, 8 GB RAM). Larger machines use the
+  // free core-hour quota proportionally faster.
+  "hostRequirements": {
+    "cpus": 2,
+    "memory": "8gb",
+    "storage": "32gb"
+  },
+
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "24"
+    }
+  },
+
+  // Asked for when a Codespace is created; set them once under
+  // GitHub > Settings > Codespaces > Secrets (repository: NGOKrooz/diSHip).
+  "secrets": {
+    "DATABASE_URL": {
+      "description": "MongoDB Atlas connection string for the dev database (diship_dev). See docs/mongodb-atlas.md."
+    },
+    "JWT_SECRET": {
+      "description": "Long random string, e.g. the output of: openssl rand -hex 32"
+    },
+    "DEV_ACCESS_TOKEN": {
+      "description": "Development-only API access token (32+ characters, e.g. openssl rand -hex 32). Required before the API port is made public."
+    }
+  },
+
+  "remoteEnv": {
+    "PATH": "${containerEnv:PATH}:/workspaces/.tools/flutter/bin",
+    "PUB_CACHE": "/workspaces/.tools/pub-cache",
+    "FLUTTER_SUPPRESS_ANALYTICS": "true"
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  "forwardPorts": [4000, 5173, 8080, 8081],
+  "portsAttributes": {
+    "4000": { "label": "API", "onAutoForward": "silent" },
+    "5173": { "label": "Admin dashboard", "onAutoForward": "notify" },
+    "8080": { "label": "Customer app (web)", "onAutoForward": "notify" },
+    "8081": { "label": "Vendor app (web)", "onAutoForward": "notify" }
+  },
+  // Flutter's debug service and other tools open random ports; do not forward them.
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
+
+  "customizations": {
+    "vscode": {
+      "extensions": ["Prisma.prisma", "Dart-Code.flutter"],
+      "settings": {
+        "dart.flutterSdkPath": "/workspaces/.tools/flutter",
+        "dart.checkForSdkUpdates": false
+      }
+    }
+  }
+}

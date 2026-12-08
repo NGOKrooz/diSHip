@@ -37,13 +37,13 @@ when the tab is in the background.
 
 1. Create Firebase projects - recommended: one per environment
    (`diship-dev`, `diship-prod`) so test pushes never reach real users.
-2. Register **six apps** per project (IDs must match the final identifiers,
-   see `docs/flutter-platforms.md`):
+2. Register **six apps** per project (the decided identifiers, see
+   `docs/flutter-platforms.md`):
 
    | App | Android package | iOS bundle ID | Web app |
    |---|---|---|---|
-   | Customer | `com.goochop.goochop_customer_app` | `com.goochop.goochopCustomerApp` | "diSHip Customer Web" |
-   | Vendor | `com.goochop.goochop_vendor_app` | `com.goochop.goochopVendorApp` | "diSHip Vendor Web" |
+   | Customer | `com.diship.customer` | `com.diship.customer` | "diSHip Customer Web" |
+   | Vendor | `com.diship.vendor` | `com.diship.vendor` | "diSHip Vendor Web" |
 
 3. Android: add the debug, release **and Play App Signing** SHA-1/SHA-256
    fingerprints to each Android app.

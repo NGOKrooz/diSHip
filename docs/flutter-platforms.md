@@ -9,75 +9,72 @@ Both Flutter apps target **Android, iOS and Web**.
 | Root widget | `GooChopCustomerApp` | `GooChopVendorApp` |
 | Initial route | `/onboarding` | `/auth` |
 | SDK constraint | `>=3.3.0 <4.0.0` | `>=3.3.0 <4.0.0` |
+| **Android `applicationId`** | **`com.diship.customer`** | **`com.diship.vendor`** |
+| **iOS bundle identifier** | **`com.diship.customer`** | **`com.diship.vendor`** |
+| Display name | diSHip | diSHip Vendor |
+
+The application IDs are **decided** and must not change once the apps are
+registered with Firebase, Google Maps key restrictions, Google Play or App
+Store Connect (store IDs are permanent and appear in public store URLs). No
+`com.goochop` identifier is used for any app identity. The Dart package names
+and root widget classes are internal and stay as they are.
+
+Flutter SDK: pinned in `.flutter-version` (**3.50.2**, Dart 3.14), used by
+Codespaces, GitHub Actions and Codemagic alike. No local Flutter install is
+needed; see `docs/cloud-development.md`.
 
 ## Status
 
 | Item | Status |
 |---|---|
 | `lib/` source, `pubspec.yaml` | **Implemented** (placeholder screens, named routes) |
-| `android/`, `ios/`, `web/` platform folders | **Not generated yet.** Requires the Flutter SDK, which was not available in the environment that prepared this repo |
+| `test/widget_test.dart`, `analysis_options.yaml` | **Implemented** (smoke test per app, `flutter_lints`) |
+| `lib/core/api_config.dart` | **Implemented**: `API_BASE_URL` and `DEV_ACCESS_TOKEN` dart-defines (not yet used by any screen) |
+| `android/`, `ios/`, `web/` platform folders | **Generated on demand** by `scripts/flutter/create-platforms.sh`; generate once in a Codespace and commit them (below) |
 | Firebase / Google Maps native config | **Planned**, documented below and in `docs/integrations/` |
 
-## 1. Generate the platform folders (one-time, per app)
-
-Run on a machine with the Flutter SDK (iOS builds additionally need macOS + Xcode).
-`flutter create` does **not** overwrite existing files (`lib/main.dart`,
-`pubspec.yaml`) unless `--overwrite` is passed — do not pass it.
+## 1. Generate the platform folders (one-time, in a Codespace)
 
 ```bash
-cd apps/customer-app
-flutter create --org com.goochop --project-name goochop_customer_app --platforms android,ios,web .
-
-cd ../vendor-app
-flutter create --org com.goochop --project-name goochop_vendor_app --platforms android,ios,web .
+npm run flutter:platforms     # both apps; or: bash scripts/flutter/create-platforms.sh customer
+git status                    # review: apps/*/android, ios, web, .metadata, .gitignore
+git add apps/customer-app apps/vendor-app && git commit -m "chore(apps): generate Flutter platform folders"
 ```
 
-Resulting identifiers (Flutter derives them from `--org` + `--project-name`):
+The script (`scripts/flutter/create-platforms.sh`) is idempotent and safe:
 
-| | Android `applicationId` | iOS bundle identifier |
-|---|---|---|
-| Customer | `com.goochop.goochop_customer_app` | `com.goochop.goochopCustomerApp` |
-| Vendor | `com.goochop.goochop_vendor_app` | `com.goochop.goochopVendorApp` |
+- It runs `flutter create --org com.diship --project-name <customer|vendor>`
+  in a **temporary directory** and copies in only the platform folders that
+  are missing, so `lib/`, `pubspec.yaml`, `test/` and
+  `analysis_options.yaml` are never overwritten. An existing platform folder
+  is never touched.
+- It sets the display names (Android label, iOS `CFBundleDisplayName` /
+  `CFBundleName`, web title and manifest) and adds the Android `INTERNET`
+  permission to the release manifest (Flutter only adds it for debug builds).
+- It fails unless the result has exactly `com.diship.customer` /
+  `com.diship.vendor` as Android `applicationId` and iOS bundle identifier.
 
-These are distinct and under `com.goochop`, as required. **Decision needed
-before the first store upload or Firebase/Maps registration:** keep these, or
-switch to shorter IDs such as `com.goochop.customer` / `com.goochop.vendor`
-(edit `applicationId`/`namespace` in `android/app/build.gradle(.kts)`, move
-`MainActivity` to the matching package path, and change
-`PRODUCT_BUNDLE_IDENTIFIER` in Xcode). Store IDs cannot be changed after
-publishing, and Firebase apps and Maps key restrictions are tied to them.
-
-> **Rebrand (Dish Ship / diSHip):** the `com.goochop` IDs above predate the
-> rebrand. Nothing has been generated or registered yet, so this is the
-> cheapest moment to change them: store IDs appear in public store URLs and
-> are permanent. Choose the final organisation prefix (for example
-> `com.diship`, ideally matching a domain the business controls) **before**
-> running `flutter create`, and pass it as `--org`. The Dart package names
-> and root widget classes are internal and can stay as they are.
-
-### Clean-up after `flutter create`
-
-`flutter create` also adds files that do not match this project:
-
-- `test/widget_test.dart` references a `MyApp` counter widget that does not
-  exist here, so `flutter analyze` / `flutter test` will fail until it is
-  replaced with a smoke test of `GooChopCustomerApp` / `GooChopVendorApp`.
-- `README.md`, `analysis_options.yaml`, `.metadata`, `.gitignore` (per app):
-  keep `analysis_options.yaml`, `.metadata` and `.gitignore`; delete or
-  replace the generated `README.md`.
+The GitHub Actions and Codemagic workflows and `npm run dev:customer|vendor`
+run the same script, so builds work before the folders are committed; once
+committed, the script does nothing.
 
 Before committing generated folders, check `git diff --stat` and confirm
 `android/gradlew` is stored with LF line endings (enforced by `.gitattributes`).
 
-## 2. Verify (per app)
+## 2. Verify (per app, in a Codespace)
 
 ```bash
+cd apps/customer-app
 flutter pub get
 flutter analyze
-flutter build apk          # Android
-flutter build web          # Web
-flutter build ios --no-codesign   # iOS - macOS + Xcode only
+flutter test
+flutter build web                 # Web
+flutter build apk --debug         # Android (Codespaces has no Android SDK by default:
+                                  # use the GitHub Actions workflow instead)
 ```
+
+iOS needs macOS + Xcode: use the Codemagic `ios-compile-check` workflow
+(`codemagic.yaml`).
 
 ## 3. Build-time configuration (no `.env` files in Flutter apps)
 
@@ -85,7 +82,8 @@ Secrets for native platforms are injected at build time and kept out of Git.
 
 | Setting | Android | iOS | Web |
 |---|---|---|---|
-| API base URL (later) | `--dart-define=API_BASE_URL=...` | same | same |
+| API base URL | `--dart-define=API_BASE_URL=https://.../api/v1` (absolute) | same | default `/api/v1` (same-origin; the dev server proxies it) |
+| Dev access token (development builds only) | `--dart-define=DEV_ACCESS_TOKEN=...` | same | same (`npm run dev:<app>` passes it from the Codespaces secret) |
 | Google Maps key | `MAPS_API_KEY` in `android/local.properties` (gitignored by Flutter) -> `manifestPlaceholders` -> `com.google.android.geo.API_KEY` meta-data in `AndroidManifest.xml` | `MAPS_API_KEY` in `ios/Flutter/Secrets.xcconfig` (gitignored at repo root) -> Info.plist -> `GMSServices.provideAPIKey` in `AppDelegate` | Maps JavaScript API `<script>` in `web/index.html`; substitute the per-environment browser key at build/deploy time |
 | Firebase | `android/app/google-services.json` | `ios/Runner/GoogleService-Info.plist` | `lib/firebase_options.dart` + `web/firebase-messaging-sw.js` |
 

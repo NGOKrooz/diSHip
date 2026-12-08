@@ -10,11 +10,40 @@ function required(name: string, fallback?: string): string {
   return value;
 }
 
+// Development-only shared token (header X-Dev-Access-Token). When set, every
+// API route except GET <base>/health requires it; this is what protects the
+// API while its Codespaces port is public for installed-app testing. CORS is
+// not access control. Never valid in production.
+function devAccessToken(): string | undefined {
+  const value = process.env.DEV_ACCESS_TOKEN?.trim();
+  if (!value) return undefined;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("DEV_ACCESS_TOKEN must not be set in production");
+  }
+  if (value.length < 32) {
+    throw new Error("DEV_ACCESS_TOKEN must be at least 32 characters (e.g. `openssl rand -hex 32`)");
+  }
+  return value;
+}
+
+// Browser origins allowed to call the API cross-origin, comma-separated.
+// Empty by default: the admin dashboard and the Flutter web apps reach the API
+// through their dev-server proxies (same origin), and installed apps do not
+// use CORS at all.
+function corsOrigins(): string[] {
+  return (process.env.CORS_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin !== "");
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 4000),
   apiBasePath: process.env.API_BASE_PATH ?? "/api/v1",
   apiPublicUrl: process.env.API_PUBLIC_URL,
+  devAccessToken: devAccessToken(),
+  corsOrigins: corsOrigins(),
   // MongoDB connection string, read by Prisma. Required in production so a
   // misconfigured deploy fails at startup instead of on the first request.
   databaseUrl: process.env.NODE_ENV === "production" ? required("DATABASE_URL") : process.env.DATABASE_URL,

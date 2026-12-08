@@ -1,0 +1,70 @@
+# Codemagic: iOS builds only. Web and Android builds run on GitHub Actions
+# (.github/workflows/flutter-builds.yml). No workflow has a `triggering`
+# section, so nothing runs on push: builds start only from the Codemagic UI
+# ("Start new build"), which keeps the free macOS minutes for when you need them.
+# Guide: docs/cloud-development.md#ios-builds-codemagic
+
+workflows:
+  # Proves both apps compile for iOS. No Apple account, signing or upload.
+  ios-compile-check:
+    name: iOS compile check (no signing)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      flutter: 3.50.2 # keep in sync with .flutter-version
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Generate missing platform folders
+        script: |
+          bash scripts/flutter/create-platforms.sh customer
+          bash scripts/flutter/create-platforms.sh vendor
+      - name: Customer app - iOS simulator build
+        script: |
+          cd apps/customer-app
+          flutter pub get
+          flutter build ios --simulator --debug
+      - name: Vendor app - iOS simulator build
+        script: |
+          cd apps/vendor-app
+          flutter pub get
+          flutter build ios --simulator --debug
+
+  # TestFlight (disabled). Requires the Apple Developer Program (US$99/year),
+  # the app registered in App Store Connect (bundle ID com.diship.customer), an
+  # App Store Connect API key added to Codemagic as an integration, and the
+  # ios/ folders committed to the repository. Steps:
+  # docs/cloud-development.md#testflight-later. Uncomment when ready.
+  #
+  # ios-testflight-customer:
+  #   name: iOS TestFlight - customer
+  #   instance_type: mac_mini_m2
+  #   max_build_duration: 45
+  #   integrations:
+  #     app_store_connect: diship-asc-key   # name of your Codemagic integration
+  #   environment:
+  #     flutter: 3.50.2
+  #     xcode: latest
+  #     cocoapods: default
+  #     ios_signing:
+  #       distribution_type: app_store
+  #       bundle_identifier: com.diship.customer
+  #     groups:
+  #       - diship_dev                      # API_BASE_URL (and DEV_ACCESS_TOKEN if used)
+  #   scripts:
+  #     - name: Use signing profiles
+  #       script: xcode-project use-profiles
+  #     - name: Build IPA
+  #       script: |
+  #         cd apps/customer-app
+  #         flutter pub get
+  #         flutter build ipa --release \
+  #           --build-number="$BUILD_NUMBER" \
+  #           --export-options-plist=/Users/builder/export_options.plist \
+  #           --dart-define=API_BASE_URL="$API_BASE_URL"
+  #   artifacts:
+  #     - apps/customer-app/build/ios/ipa/*.ipa
+  #   publishing:
+  #     app_store_connect:
+  #       auth: integration
+  #       submit_to_testflight: true

@@ -1,0 +1,2 @@
+# Static analysis for `flutter analyze`. Lint set: package:flutter_lints.
+include: package:flutter_lints/flutter.yaml

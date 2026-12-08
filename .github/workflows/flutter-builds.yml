@@ -1,0 +1,124 @@
+# Manually triggered builds of the Flutter apps (Actions > Flutter builds >
+# Run workflow). Web builds and Android APKs for device testing; iOS builds run
+# on Codemagic (codemagic.yaml). Nothing here deploys anything.
+# Guide: docs/cloud-development.md#building-apps-for-phones
+name: Flutter builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App to build
+        type: choice
+        options: [both, customer, vendor]
+        default: both
+      target:
+        description: What to build
+        type: choice
+        options: [web, android-apk, web-and-android-apk]
+        default: web
+      api_base_url:
+        description: "APK only: API address compiled into the app, e.g. https://<codespace>-4000.app.github.dev/api/v1 (empty = /api/v1)"
+        required: false
+        default: ""
+      embed_dev_token:
+        description: "APK only: compile the DEV_ACCESS_TOKEN repository secret into the APK (refused while the repository is public)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.app == 'both' && '["customer","vendor"]' || format('["{0}"]', inputs.app)) }}
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}-app
+    env:
+      BUILD_WEB: ${{ inputs.target != 'android-apk' }}
+      BUILD_APK: ${{ inputs.target != 'web' }}
+      API_BASE_URL: ${{ inputs.api_base_url }}
+      EMBED_DEV_TOKEN: ${{ inputs.embed_dev_token }}
+      REPO_IS_PRIVATE: ${{ github.event.repository.private }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check inputs
+        working-directory: .
+        run: |
+          if [ -n "$API_BASE_URL" ] && ! printf '%s' "$API_BASE_URL" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/_.-]*$'; then
+            echo "::error::api_base_url must be an https:// URL"; exit 1
+          fi
+          if [ "$EMBED_DEV_TOKEN" = "true" ] && [ "$REPO_IS_PRIVATE" != "true" ]; then
+            echo "::error::Refusing to embed DEV_ACCESS_TOKEN: artifacts of a public repository can be downloaded by any GitHub user."; exit 1
+          fi
+
+      - name: Read pinned Flutter version
+        id: flutter
+        working-directory: .
+        run: echo "version=$(tr -d '[:space:]' < .flutter-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.flutter.outputs.version }}
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-java@v4
+        if: env.BUILD_APK == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Generate missing platform folders
+        working-directory: .
+        run: bash scripts/flutter/create-platforms.sh ${{ matrix.app }}
+
+      - name: Analyze and test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build web
+        if: env.BUILD_WEB == 'true'
+        run: flutter build web --release --dart-define=API_BASE_URL=/api/v1
+
+      - uses: actions/upload-artifact@v4
+        if: env.BUILD_WEB == 'true'
+        with:
+          name: diship-${{ matrix.app }}-web
+          path: apps/${{ matrix.app }}-app/build/web
+          retention-days: 3
+
+      # Release mode (fast on the phone), arm64 only (virtually every current
+      # Android phone), signed with a throwaway debug key: for testing only.
+      - name: Build Android APK
+        if: env.BUILD_APK == 'true'
+        env:
+          DEV_ACCESS_TOKEN: ${{ inputs.embed_dev_token && secrets.DEV_ACCESS_TOKEN || '' }}
+        run: |
+          DEFINES="--dart-define=API_BASE_URL=${API_BASE_URL:-/api/v1}"
+          if [ -n "$DEV_ACCESS_TOKEN" ]; then
+            DEFINES="$DEFINES --dart-define=DEV_ACCESS_TOKEN=$DEV_ACCESS_TOKEN"
+          fi
+          flutter build apk --release --target-platform android-arm64 $DEFINES
+          mv build/app/outputs/flutter-apk/app-release.apk "build/diship-${{ matrix.app }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        if: env.BUILD_APK == 'true'
+        with:
+          name: diship-${{ matrix.app }}-android-apk
+          path: apps/${{ matrix.app }}-app/build/diship-${{ matrix.app }}.apk
+          retention-days: 3

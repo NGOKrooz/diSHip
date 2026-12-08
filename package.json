@@ -16,6 +16,14 @@
     "build:admin": "npm run build --workspace=apps/admin-dashboard",
     "build": "npm run build:api && npm run build:admin",
     "db:push": "npm run db:push --workspace=services/api",
+    "db:backup": "bash scripts/db/backup.sh",
+    "db:ip": "bash scripts/db/atlas-ip.sh",
+    "dev:customer": "bash scripts/dev/flutter-web.sh customer",
+    "dev:vendor": "bash scripts/dev/flutter-web.sh vendor",
+    "api:public": "bash scripts/dev/api-port.sh public",
+    "api:private": "bash scripts/dev/api-port.sh private",
+    "api:port-status": "bash scripts/dev/api-port.sh status",
+    "flutter:platforms": "bash scripts/flutter/create-platforms.sh customer && bash scripts/flutter/create-platforms.sh vendor",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down"
   }
