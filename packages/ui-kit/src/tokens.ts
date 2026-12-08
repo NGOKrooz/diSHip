@@ -1,4 +1,4 @@
-// Draft design tokens only - the gooChop brand palette is NOT final.
+// Draft design tokens only - the diSHip brand palette is NOT final.
 // Direction: warm, premium, everyday, unpretentious. Avoid generic delivery-app blue.
 
 export const colors = {

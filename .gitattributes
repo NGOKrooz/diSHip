@@ -1,1 +1,8 @@
 *.sql text eol=lf
+
+# Flutter platform scaffolding: shell scripts (incl. the Gradle wrapper) must
+# keep LF endings or they break on macOS/Linux/CI when generated on Windows
+# with core.autocrlf=true. Windows batch files keep CRLF.
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf

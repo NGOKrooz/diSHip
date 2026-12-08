@@ -3,10 +3,10 @@ node_modules/
 .pnp
 .pnp.js
 
-# Env files
+# Env files: every variant (.env, .env.local, .env.production, ...).
+# Only the committed .env.example templates are allowed.
 .env
-.env.local
-.env.*.local
+.env.*
 !.env.example
 
 # Build output
@@ -29,6 +29,34 @@ apps/**/build/
 apps/**/.pub-cache/
 apps/**/ios/Pods/
 apps/**/android/.gradle/
+
+# Firebase client config - generated per environment by `flutterfire configure`
+# (see docs/integrations/firebase.md). Kept out of Git by decision; see
+# docs/configuration.md if this is ever changed.
+**/google-services.json
+**/GoogleService-Info.plist
+apps/*/lib/firebase_options.dart
+
+# Credentials that must never be committed
+*service-account*.json
+*firebase-adminsdk*.json
+*.p8
+*.pem
+
+# Flutter iOS build-time secrets (Google Maps iOS key, see docs/flutter-platforms.md)
+apps/*/ios/Flutter/Secrets.xcconfig
+
+# Flutter Android: local.properties holds the SDK path and the Google Maps key
+# (docs/flutter-platforms.md); key.properties and keystores hold release signing
+# credentials. Ignored here as well as in Flutter's generated android/.gitignore.
+apps/*/android/local.properties
+apps/*/android/key.properties
+*.jks
+*.keystore
+
+# iOS signing material
+*.p12
+*.mobileprovision
 
 # Editors / OS
 .vscode/*

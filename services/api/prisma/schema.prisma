@@ -1,4 +1,4 @@
-// gooChop - initial data model
+// diSHip (Dish Ship) - initial data model
 // Money is always stored as integer kobo (NGN minor unit), never float.
 
 generator client {
@@ -119,11 +119,16 @@ model MenuItem {
 // ---------------------------------------------------------------------------
 // Riders
 // ---------------------------------------------------------------------------
+// MVP: riders are operational records managed by admin. They do not sign in,
+// so a Rider carries its own name/phone and does not require a User account.
+// userId stays as an optional link for a possible future rider-facing app.
 
 model Rider {
   id        String   @id @default(cuid())
-  userId    String   @unique
-  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  fullName  String
+  phone     String   @unique
+  userId    String?  @unique
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   isActive  Boolean  @default(true)
   isOnline  Boolean  @default(false)
   createdAt DateTime @default(now())

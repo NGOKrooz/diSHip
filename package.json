@@ -2,7 +2,7 @@
   "name": "goochop-app",
   "private": true,
   "version": "0.1.0",
-  "description": "gooChop monorepo - multi-vendor food ordering and delivery platform for Kabba, Kogi State, Nigeria",
+  "description": "diSHip (Dish Ship) monorepo - multi-vendor food ordering and delivery platform for Kabba, Kogi State, Nigeria",
   "workspaces": [
     "services/api",
     "apps/admin-dashboard",
@@ -12,6 +12,9 @@
   "scripts": {
     "dev:api": "npm run dev --workspace=services/api",
     "dev:admin": "npm run dev --workspace=apps/admin-dashboard",
+    "build:api": "npm run build --workspace=services/api",
+    "build:admin": "npm run build --workspace=apps/admin-dashboard",
+    "build": "npm run build:api && npm run build:admin",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down"
   }

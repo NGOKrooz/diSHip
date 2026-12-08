@@ -5,7 +5,7 @@ import { logger } from "./utils/logger";
 const app = createApp();
 
 app.listen(env.port, () => {
-  logger.info(`gooChop API listening on port ${env.port}`, {
+  logger.info(`diSHip API listening on port ${env.port}`, {
     basePath: env.apiBasePath,
     env: env.nodeEnv,
   });

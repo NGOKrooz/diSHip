@@ -2,7 +2,7 @@
   "name": "@goochop/shared-types",
   "version": "0.1.0",
   "private": true,
-  "description": "TypeScript types shared between the gooChop API and the admin dashboard",
+  "description": "TypeScript types shared between the diSHip API and the admin dashboard",
   "main": "src/index.ts",
   "types": "src/index.ts"
 }

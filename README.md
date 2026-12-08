@@ -1,153 +1,219 @@
-# gooChop
+# diSHip
 
 **Access to premium Chow for Everyday Living**
 
-gooChop is a multi-vendor food ordering and delivery platform for **Kabba,
+**diSHip** (full brand name **Dish Ship**) is a multi-vendor food ordering and delivery platform for **Kabba,
 Kogi State, Nigeria**. Customers browse local vendors, order meals, pay
-online, and receive delivery. Vendors manage their own menus and incoming
-orders. Riders handle deliveries. Admin operates the marketplace manually in
-Phase 1, including manually assigning riders to orders.
+online and receive delivery. Vendors manage their menus and incoming orders.
+diSHip staff run the marketplace from an admin dashboard, including
+**riders, who are admin-managed records with no app or login**: admin assigns
+deliveries manually and coordinates riders by phone or WhatsApp.
 
-> Phase 2 may introduce a physical eatery, **gooChop Kitchen**. It is out of
+> Phase 2 may introduce a physical eatery, **diSHip Kitchen**. It is out of
 > scope for the current build.
 
-This repository is at the **foundation milestone**: infrastructure, API
-skeleton, database schema, and placeholder app shells. No business logic
-(OTP, payments, order flow, rider assignment) is implemented yet — see
-`docs/architecture.md` for what's intentionally deferred and why.
+**Current state: foundation + integration readiness.** Infrastructure, API
+skeleton with health checks, database schema, placeholder app shells, and
+documented configuration for Firebase, Google Maps and Cloudinary. No
+business logic (auth, ordering, payments, delivery assignment) is
+implemented yet. See [Status](#status).
+
+## Applications
+
+Three interfaces, one central API, one database:
+
+```
+ Customer app    (Flutter: Android, iOS, Web) ─┐
+ Vendor app      (Flutter: Android, iOS, Web) ─┼─► goochop-api /api/v1/ ─┬─► PostgreSQL (source of truth)
+ Admin dashboard (React + Vite + TS: Web)     ─┘                          ├─► Redis
+                                                                          └─► Firebase FCM, Google Maps, Cloudinary,
+                                                                              Termii, Paystack
+```
+
+| Interface | Path | Users | Responsibilities (MVP) |
+|---|---|---|---|
+| Customer app | `apps/customer-app` | Customers | Browse vendors/menus, cart, checkout + payment, order tracking, map-pin addresses, push notifications |
+| Vendor app | `apps/vendor-app` | Vendors | Menu items, images and availability, vendor location, incoming orders, push notifications |
+| Admin dashboard | `apps/admin-dashboard` | diSHip staff | Vendors, orders, riders; manual rider assignment; delivery updates on the rider's behalf; maps; basic analytics |
+| API | `services/api` | All of the above | All business rules, persistence, and every third-party secret |
+
+## Technology stack
+
+| Layer | Technology |
+|---|---|
+| Mobile + web clients | Flutter / Dart (customer, vendor) |
+| Admin | React 19, Vite, TypeScript, React Router |
+| API | Node.js, Express, TypeScript (`/api/v1/`) |
+| Database | PostgreSQL 16 via Prisma 5 |
+| Cache / queues | Redis 7 |
+| Integrations | Firebase Cloud Messaging, Google Maps, Cloudinary, Termii (OTP), Paystack (payments) |
+| Local infra | Docker Compose |
+| Deployment (planned) | API on Render, admin on Vercel |
 
 ## Repository structure
 
 ```
-goochop-app/
+gooChop/
 ├── apps/
 │   ├── customer-app/      Flutter - customers
 │   ├── vendor-app/        Flutter - vendors
-│   ├── rider-app/         Flutter - riders
-│   └── admin-dashboard/   React + Vite + TypeScript - admin
+│   └── admin-dashboard/   React + Vite + TypeScript - admin (incl. rider management)
 ├── services/
-│   └── api/               goochop-api: Node + Express + TypeScript
+│   └── api/               goochop-api: Express + TypeScript + Prisma
+│       └── prisma/        schema.prisma + migrations/
 ├── packages/
-│   ├── shared-types/      TS types shared between API and admin dashboard
+│   ├── shared-types/      TS types shared by API and admin dashboard
 │   └── ui-kit/            Draft design tokens (palette not final)
 ├── infra/
-│   └── docker-compose.yml Postgres + Redis, persistent volumes
+│   └── docker-compose.yml Postgres + Redis with persistent volumes
 ├── docs/
-│   ├── architecture.md
-│   └── database.md
-├── .env.example
-└── package.json            npm workspaces root
+│   ├── architecture.md    System design, boundaries, MVP vs deferred
+│   ├── database.md        Models, rider/delivery model, migrations
+│   ├── configuration.md   Environment variables, secrets, Render/Vercel
+│   ├── flutter-platforms.md  Android/iOS/Web setup for the Flutter apps
+│   └── integrations/      firebase.md, google-maps.md, cloudinary.md
+├── .env.example           Index of the per-component env templates
+└── package.json           npm workspaces root
 ```
 
-See `docs/architecture.md` and `docs/database.md` for details and rationale.
+npm workspaces: `services/api`, `apps/admin-dashboard`, `packages/*`. The
+Flutter apps are independent Dart projects managed with `flutter`.
 
-## Prerequisites
+## Required tools
 
-- Node.js 20+ and npm 10+
-- Docker Desktop (for Postgres + Redis) — or your own local Postgres/Redis
-- Flutter SDK 3.x (only needed to run the mobile app shells)
+| Tool | Needed for |
+|---|---|
+| Node.js 20+ (22 LTS recommended) and npm 10+ | API, admin, Prisma |
+| Docker Desktop (or local PostgreSQL 16 + Redis 7) | Local database and Redis |
+| Flutter SDK 3.x (Dart >= 3.3) | Customer and vendor apps |
+| Android SDK / Android Studio | Android builds |
+| macOS + Xcode | iOS builds (cannot be built on Windows/Linux) |
 
-## 1. Install dependencies
+## Local setup
 
-From the repo root (installs the API, admin dashboard, and shared packages
-via npm workspaces):
+### 1. Install dependencies
 
 ```bash
-npm install
+npm ci            # exact install from package-lock.json (use npm install only to change deps)
 ```
 
-## 2. Start PostgreSQL and Redis
+### 2. Start PostgreSQL and Redis
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d
+npm run infra:up      # docker compose -f infra/docker-compose.yml up -d
+npm run infra:down    # stop; named volumes (data) are kept
 ```
 
-This starts `goochop-postgres` (port 5432) and `goochop-redis` (port 6379) with
-persistent named volumes. To stop them:
-
-```bash
-docker compose -f infra/docker-compose.yml down
-```
-
-## 3. Configure environment variables
+### 3. Configure environment
 
 ```bash
 cp services/api/.env.example services/api/.env
+cp apps/admin-dashboard/.env.example apps/admin-dashboard/.env.local   # optional for now
 ```
 
-Edit `services/api/.env` — the defaults match the `docker-compose.yml`
-credentials, so if you're using Docker Compose as-is you shouldn't need to
-change `DATABASE_URL` or `REDIS_URL`. Leave the third-party keys
-(`TERMII_API_KEY`, `PAYSTACK_SECRET_KEY`, etc.) as placeholders for now —
-none of those integrations are implemented yet.
+The API defaults match `docker-compose.yml`. Integration keys stay as
+placeholders until those features are built. Variable reference and
+secret-handling rules: [docs/configuration.md](docs/configuration.md).
 
-## 4. Run Prisma migrations
+### 4. Database
 
 ```bash
 cd services/api
 npx prisma generate
-npx prisma migrate dev
+npx prisma migrate deploy    # applies committed migrations; never resets data
+npx prisma migrate status
 ```
 
-This applies the committed migrations in `prisma/migrations/` (starting with
-`init`), creating the schema (User, Vendor, MenuItem, Rider, Address, Order,
-OrderItem, OrderStatusHistory, Payment, Review, Delivery) in the
-`goochop_dev` database.
-
-## 5. Start the API
+### 5. Run
 
 ```bash
-npm run dev --workspace=services/api
-# or from services/api: npm run dev
+npm run dev:api      # http://localhost:4000/api/v1
+npm run dev:admin    # http://localhost:5173
 ```
-
-Verify it's up:
 
 ```bash
 curl http://localhost:4000/api/v1/health
 # {"status":"ok","service":"goochop-api"}
-
 curl http://localhost:4000/api/v1/health/ready
-# {"status":"ok","service":"goochop-api","dependencies":{"database":"ok"}}
+# 200 {"status":"ok",...,"dependencies":{"database":"ok"}}
+# 503 {"status":"degraded",...,"dependencies":{"database":"error"}} when PostgreSQL is unreachable
 ```
 
-## 6. Start the admin dashboard
+### 6. Flutter apps
+
+The `android/`, `ios/` and `web/` platform folders have **not been generated
+yet**. Follow [docs/flutter-platforms.md](docs/flutter-platforms.md)
+(one-time `flutter create` per app, then clean-up), then:
 
 ```bash
-npm run dev --workspace=apps/admin-dashboard
-```
-
-Open the printed local URL (typically http://localhost:5173). You should see
-placeholder screens for Login, Dashboard, Vendor Management, Order
-Monitoring, Rider Management, and Analytics.
-
-## 7. Run the Flutter apps
-
-Each Flutter app (`apps/customer-app`, `apps/vendor-app`, `apps/rider-app`)
-was hand-scaffolded (this environment doesn't have the Flutter SDK
-installed) with a `pubspec.yaml` and a `lib/` tree using clean,
-feature-folder organization, but **no platform (`android/`, `ios/`) folders
-yet**. On a machine with Flutter installed, generate those and fetch
-packages once per app:
-
-```bash
-cd apps/customer-app
-flutter create --org com.goochop .   # adds android/ios/etc. around the existing lib/
+cd apps/customer-app     # or apps/vendor-app
 flutter pub get
-flutter run
+flutter run              # -d chrome for web
 ```
 
-Repeat for `apps/vendor-app` and `apps/rider-app`. Each app boots straight
-into its first placeholder screen (onboarding / login) and can navigate
-between the scaffolded feature screens via named routes in `lib/main.dart`.
+## Build and verification commands
 
-## Development principles for this repo
+```bash
+npm run build:api        # prisma client must be generated first
+npm run build:admin
+npm run build            # both
 
+cd services/api
+DATABASE_URL=... npx prisma validate
+npx prisma migrate status
+
+# Flutter (per app, after platform generation)
+flutter analyze
+flutter build apk
+flutter build web
+flutter build ios --no-codesign    # macOS only
+```
+
+## Status
+
+| Area | Status |
+|---|---|
+| API skeleton, health + readiness endpoints | Implemented |
+| Prisma schema, migrations (`init`, `rider_operational_identity`) | Implemented |
+| Admin dashboard shell, Flutter `lib/` shells | Implemented (placeholder screens) |
+| Flutter Android/iOS/Web platform folders | Planned (needs Flutter SDK) |
+| Firebase FCM, Google Maps, Cloudinary | Configuration-ready (env vars + docs, no code) |
+| Termii OTP, Paystack | Configuration-ready (placeholders) |
+| Redis | Runs locally; not used by code yet |
+| Auth, menus, ordering, payments, delivery assignment, notifications | Planned |
+| Rider app, automatic dispatch, live tracking, routing, diSHip Kitchen | Deferred |
+
+## Brand and naming
+
+The product's official name is **Dish Ship**, stylised **diSHip**. Use
+`diSHip` in every interface, page title, piece of metadata and customer-facing
+text; use `Dish Ship` where the full name is needed (for example legal text or
+a first mention). The product was previously called gooChop.
+
+Some technical identifiers keep the old `goochop` name on purpose. Renaming
+them would break existing setups or needs its own coordinated migration, and
+none of them is shown to customers:
+
+| Identifier | Where | Why it is kept |
+|---|---|---|
+| `goochop-app`, `goochop-api`, `@goochop/*` | npm package names, `package-lock.json`, `--workspace` scripts | Renaming requires regenerating the lockfile and workspace links; no user impact |
+| `"service": "goochop-api"` | `/api/v1/health` and `/health/ready` responses | Machine-readable API contract that monitors may match on |
+| `goochop` DB user, password and database; `goochop-*` containers and volumes | `infra/docker-compose.yml`, `DATABASE_URL` | Renaming volumes or the database would orphan existing local data |
+| `goochop_customer_app`, `goochop_vendor_app`, `GooChopCustomerApp`, `GooChopVendorApp` | Flutter `pubspec.yaml` names, root widget classes | Internal Dart identifiers. The store app IDs are a separate, open decision: see [docs/flutter-platforms.md](docs/flutter-platforms.md) |
+| `gooChop/` | Repository folder | Name of the local checkout and Git remote |
+
+## Development principles
+
+- One central backend (`services/api`) serves every interface: no per-app
+  backends, no microservices.
 - Backend business logic lives in `service/` files, never in `routes/`.
-- Money is always an integer kobo value — never a float.
+- Money is always an integer kobo value, never a float.
 - Order status changes only happen through validated transitions, recorded
   in `OrderStatusHistory`.
-- Payment status is only ever updated from a verified webhook, never trusted
-  from the client.
-- The brand palette in `packages/ui-kit` is a draft — do not treat it as
-  final.
+- Payment status is only updated from a verified webhook, never trusted from
+  the client.
+- Third-party secrets live only in the API's environment; clients hold only
+  public or restricted keys.
+- Migrations are append-only; never edit an applied migration or reset a
+  database that holds data.
+- The brand palette in `packages/ui-kit` is a draft.

@@ -15,7 +15,7 @@ class GooChopVendorApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: "gooChop Vendor",
+      title: "diSHip Vendor",
       theme: ThemeData(
         useMaterial3: true,
         colorSchemeSeed: const Color(0xFFC2542D), // terracotta - draft, not final

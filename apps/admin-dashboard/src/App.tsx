@@ -5,6 +5,7 @@ export default function App() {
   return (
     <div>
       <nav style={{ display: "flex", gap: 16, padding: 16, borderBottom: "1px solid #eee" }}>
+        <strong>diSHip Admin</strong>
         <Link to="/login">Login</Link>
         <Link to="/">Dashboard</Link>
         <Link to="/vendors">Vendors</Link>

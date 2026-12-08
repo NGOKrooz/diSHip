@@ -1,140 +1,206 @@
-# gooChop Architecture (Foundation Milestone)
+# diSHip Architecture
+
+Status labels used throughout the docs:
+
+- **Implemented** - code exists and runs.
+- **Configuration-ready** - environment variables, templates and setup docs
+  exist; no integration code.
+- **Planned** - designed for the MVP, not implemented.
+- **Deferred** - explicitly out of MVP scope.
 
 ## Overview
 
-gooChop is a multi-vendor food ordering and delivery platform for Kabba, Kogi State.
-Phase 1 scope: customer ordering, vendor menu/order management, rider delivery, and
-manual admin operation (including manual rider assignment). Phase 2 (gooChop Kitchen)
-is explicitly out of scope for now.
+diSHip (Dish Ship) is a multi-vendor food ordering and delivery platform for
+Kabba, Kogi State. The MVP has exactly **three interfaces**, **one central API**, and
+**one database**:
+
+```
+ Customer app   (Flutter: Android, iOS, Web) ─┐
+ Vendor app     (Flutter: Android, iOS, Web) ─┼─► goochop-api  /api/v1/  ─┬─► PostgreSQL  (source of truth)
+ Admin dashboard (React + Vite + TS: Web)    ─┘   Node + Express + TS      ├─► Redis       (ephemeral: OTP TTL, rate limits, queues)
+                                                  Prisma ORM               └─► External: Firebase FCM, Google Maps,
+                                                                                         Cloudinary, Termii, Paystack
+```
+
+| Interface | Users | MVP responsibilities |
+|---|---|---|
+| Customer app | Customers | Browse vendors and menus, cart, checkout and payment, order tracking, saved addresses (map pin), push notifications |
+| Vendor app | Vendors | Menu items, images and availability; vendor location; incoming orders and order progress; push notifications |
+| Admin dashboard | diSHip staff | Vendors, orders and riders; **manual rider assignment**; delivery status updates on the rider's behalf; order/delivery locations on a map; basic analytics |
+
+Phase 2 (diSHip Kitchen) is out of scope.
+
+## Riders in the MVP
+
+There is **no rider app and no rider login**. Riders are operational records
+owned by admin:
+
+- Admin creates, edits, activates and deactivates `Rider` records (name,
+  phone).
+- Admin assigns a rider to an order's `Delivery` and contacts the rider
+  outside the platform (phone call / WhatsApp).
+- Admin records delivery progress (`ASSIGNED -> ... -> DELIVERED` or
+  `FAILED`/`CANCELLED`) in the dashboard on the rider's behalf.
+- Riders receive no push notifications from the platform.
+
+Since migration `20261112220500_rider_operational_identity`, a `Rider` no
+longer needs a `User` account: it carries its own `fullName` and `phone`, and
+`userId` is an optional link kept for a possible future rider app. See
+`docs/database.md`.
 
 ## Monorepo layout
 
 ```
-goochop-app/
+gooChop/
 ├── apps/
-│   ├── customer-app/     Flutter - customers
-│   ├── vendor-app/       Flutter - vendors
-│   ├── rider-app/        Flutter - riders
-│   └── admin-dashboard/  React + Vite + TS - admin
+│   ├── customer-app/     Flutter - customers (Android, iOS, Web)
+│   ├── vendor-app/       Flutter - vendors (Android, iOS, Web)
+│   └── admin-dashboard/  React + Vite + TS - admin (incl. rider management)
 ├── services/
-│   └── api/              goochop-api: Node + Express + TypeScript
+│   └── api/              goochop-api: Node + Express + TypeScript + Prisma
 ├── packages/
 │   ├── shared-types/     TS types shared by API and admin dashboard
 │   └── ui-kit/           Draft design tokens
 ├── infra/
-│   └── docker-compose.yml  Postgres + Redis
+│   └── docker-compose.yml  Postgres + Redis (local development)
 └── docs/
+    ├── architecture.md, database.md, configuration.md, flutter-platforms.md
+    └── integrations/     firebase.md, google-maps.md, cloudinary.md
 ```
 
-Managed as an npm workspaces monorepo at the root (`services/api`,
-`apps/admin-dashboard`, `packages/*`). Flutter apps are not part of the npm
-workspace graph — they're independent Dart/Flutter projects.
+npm workspaces cover `services/api`, `apps/admin-dashboard` and `packages/*`.
+The Flutter apps are independent Dart projects (no pub workspace).
 
 ## API module structure
 
-`services/api/src` is organized by technical layer at the top, and by domain
+`services/api/src` is organised by technical layer at the top, and by domain
 module underneath:
 
 ```
 src/
-├── config/       environment loading
+├── config/       environment loading (env.ts)
 ├── middleware/   error handling, 404s
-├── utils/        logging, etc.
+├── utils/        logging
 ├── modules/
-│   ├── auth/
-│   ├── users/
-│   ├── vendors/
-│   ├── menu/
-│   ├── orders/
-│   ├── delivery/
-│   ├── payments/
-│   ├── notifications/
-│   ├── reviews/
-│   └── health/   (implemented first - process + dependency checks)
+│   ├── auth/ users/ vendors/ menu/ orders/ delivery/
+│   ├── payments/ notifications/ reviews/   (empty scaffolds)
+│   └── health/   (implemented - liveness + DB readiness)
 ├── routes/       versioned route mounting (/api/v1)
 ├── app.ts        Express app wiring (no listen())
 └── server.ts     process entrypoint (listen())
 ```
 
-Each domain module is expected to eventually contain `routes/`, `controller/`,
-`service/`, `types/`, and `validation/` subfolders. Controllers stay thin and
-delegate to services; **no business logic lives in route files**. In this
-milestone, only `health` has real logic — the rest are scaffolded empty so the
-shape of the codebase is established before behavior is added.
+Each domain module will contain `routes/`, `controller/`, `service/`,
+`types/` and `validation/`. Controllers stay thin and delegate to services;
+**no business logic lives in route files**. `app.ts` is separate from
+`server.ts` so the app can be tested without binding a port.
 
-`app.ts` (Express wiring) is separated from `server.ts` (process bootstrap) so
-the app can be imported and tested (e.g. with supertest) without binding a port.
+## Component status
+
+| Component | Status |
+|---|---|
+| API skeleton, `/api/v1/health`, `/api/v1/health/ready` (checks PostgreSQL) | Implemented |
+| Prisma schema + 2 migrations | Implemented |
+| Admin dashboard shell (6 placeholder pages) | Implemented |
+| Customer / vendor Flutter `lib/` shells (placeholder screens) | Implemented |
+| Flutter `android/`, `ios/`, `web/` platform folders | Planned - not generated yet (see `docs/flutter-platforms.md`) |
+| Redis | Configuration-ready - runs in Docker Compose; no client in the API; not checked by `/health/ready` |
+| Firebase / FCM | Configuration-ready |
+| Google Maps | Configuration-ready |
+| Cloudinary | Configuration-ready |
+| Termii OTP, Paystack payments | Configuration-ready (placeholders only) |
+| Auth, menus, orders, payments, delivery assignment, notifications | Planned |
+
+## Data stores
+
+- **PostgreSQL** is the single source of truth for users, vendors, menus,
+  riders, orders, deliveries, payments and reviews. All money is integer kobo.
+- **Redis** holds only ephemeral, reconstructible data: OTP codes with a TTL,
+  rate-limit counters, caches and job/notification queues. Losing Redis must
+  never lose an order or payment. It is not a hard dependency until a feature
+  that needs it (OTP) is built.
+
+## Integration boundaries
+
+The API is the trusted boundary for every third-party secret. Clients only
+ever hold public or restricted credentials.
+
+| Integration | Clients do | API does | Secret held only by API |
+|---|---|---|---|
+| Firebase FCM | Request permission, get FCM token, register it with the API, display notifications | Store tokens, send pushes via Firebase Admin SDK, prune invalid tokens | Service-account private key |
+| Google Maps | Render maps, pin-drop (Android/iOS/browser keys, each restricted) | Optional server-side reverse geocoding; future routing | Server key |
+| Cloudinary | Upload directly to Cloudinary with API-signed params; render transformed URLs | Authorise and sign uploads, verify and store `publicId`, delete replaced images | API secret |
+| Paystack | Open the checkout URL returned by the API | Initialise transactions, verify webhooks, update payment status | Secret key |
+| Termii | Enter phone number and OTP | Send and verify OTP | API key |
+
+Details: `docs/integrations/firebase.md`, `docs/integrations/google-maps.md`,
+`docs/integrations/cloudinary.md`. Variables and deployment:
+`docs/configuration.md`.
 
 ## Why these technology choices
 
-- **Express + TypeScript**: small team, well-understood, minimal ceremony for
-  an MVP. TypeScript catches an entire class of bugs (wrong shapes crossing
-  module boundaries) before they reach production.
-- **Prisma + PostgreSQL**: relational integrity matters here — orders,
-  payments, and status transitions must not go inconsistent. Prisma gives
-  type-safe queries and migrations without hand-writing SQL for every change.
-- **Redis**: reserved for infrastructure that needs it later (OTP rate
-  limiting, caching, job/notification queues). It is deliberately **not** the
-  source of truth for orders or payments — Postgres is authoritative.
-- **JWT + phone OTP**: OTP is abstracted behind a provider interface so Termii
-  can be swapped for another provider later without touching call sites.
-- **Flutter**: one codebase per role (customer/vendor/rider) instead of one
-  app with role-based views — keeps each app's UI and permissions simple and
-  avoids shipping vendor/rider code to customers.
-- **React + Vite + TS for admin**: admin is a web-first internal tool; Vite
-  gives fast iteration without a heavier framework the team doesn't need yet.
+- **Single backend**: every interface talks to the same `goochop-api`. No
+  per-app backends and no microservices: one deployable, one schema, one
+  place to enforce business rules.
+- **Express + TypeScript**: small team, well understood, minimal ceremony.
+- **Prisma + PostgreSQL**: orders, payments and status transitions must stay
+  consistent; Prisma gives type-safe queries and versioned migrations.
+- **Flutter**: one codebase per mobile role (customer, vendor) covering
+  Android, iOS and Web, without shipping vendor code to customers.
+- **No rider app in the MVP**: riders are few and coordinated by staff; a
+  third app would add build, release and support cost without changing what
+  the business can do on day one.
+- **React + Vite + TS for admin**: web-only internal tool; fast iteration.
 
-## Auth flow (architecture only in this milestone)
+## Auth flow (planned)
 
 ```
-Phone number → OTP request → OTP verification → user lookup/creation → JWT issuance → authenticated requests
+Phone number -> OTP request -> OTP verification -> user lookup/creation -> JWT issuance -> authenticated requests
 ```
 
-The OTP provider is abstracted behind an interface (Termii first) so it can be
-swapped later. Admin uses email + password rather than phone OTP. RBAC covers
-CUSTOMER, VENDOR, RIDER, ADMIN — clients may never modify another user's or
-vendor's resources.
+- Customers and vendors: phone + OTP (Termii, behind a provider interface).
+- Admin: email + password.
+- Riders: **no authentication** in the MVP.
+- RBAC roles: CUSTOMER, VENDOR, ADMIN in use; RIDER remains in the enum for a
+  possible future rider app. Clients may never modify another user's or
+  vendor's resources.
+- OTP codes live in Redis with a short TTL, never in PostgreSQL.
 
-The `User` model now carries the minimum schema for both flows:
-`phoneVerifiedAt` (set once phone OTP verification succeeds) and
-`passwordHash` (set only for `ADMIN` users). OTP codes are never persisted in
-Postgres — they will live in Redis with a short TTL once auth is implemented.
-This milestone only adds the columns; OTP generation/verification and JWT
-issuance are still not implemented.
-
-## Order status transitions
-
-Orders move through a fixed state machine:
+## Order status transitions (planned)
 
 ```
-PENDING → ACCEPTED → PREPARING → READY → PICKED_UP → DELIVERED
-                                                     ↘ CANCELLED (from most states)
+PENDING -> ACCEPTED -> PREPARING -> READY -> PICKED_UP -> DELIVERED
+                                                        ↘ CANCELLED (allowed source states to be defined)
 ```
 
-Transitions are validated in a service layer — never set directly from a
-request body — and every transition is recorded in `OrderStatusHistory` for
-auditability.
+Transitions are validated in the service layer - never set directly from a
+request body - and every transition is written to `OrderStatusHistory`.
 
-## Delivery model
+## Delivery model (schema implemented, logic planned)
 
-Rider assignment is modeled as `Order → Delivery → Rider`, not as a direct
-`riderId` on `Order`. `Delivery` is the single source of truth for "who is
-delivering this order right now" and its lifecycle (`DeliveryStatus`:
-`PENDING → ASSIGNED → ACCEPTED → PICKED_UP → DELIVERED`, with
-`CANCELLED`/`FAILED` as terminal off-ramps). See `docs/database.md` for the
-full field list and rationale. Delivery/rider assignment logic itself is not
-implemented yet — only the schema.
+Rider assignment is `Order -> Delivery -> Rider`. `Delivery` is the single
+source of truth for "who is delivering this order right now"
+(`DeliveryStatus`: `PENDING -> ASSIGNED -> ACCEPTED -> PICKED_UP -> DELIVERED`,
+with `CANCELLED`/`FAILED` as off-ramps). In the MVP every `Delivery`
+transition is made by an admin user; there is no automatic dispatch.
 
-## Payments (architecture only in this milestone)
+## Payments (planned)
 
 Endpoints reserved: `POST /payments/initialize`, `POST /payments/webhook`,
-`GET /payments/:reference`. Payment status is persisted in Postgres and only
-updated via verified webhook events — the frontend never gets to declare a
-payment successful. The webhook handler must be idempotent per payment
-reference (see `docs/database.md`).
+`GET /payments/:reference`. Payment status is only updated from a verified
+webhook - the client can never declare a payment successful. The webhook
+handler is idempotent per payment `reference`.
 
-## What is intentionally not built yet
+## MVP vs. deferred
 
-OTP integration, Paystack integration, Firebase, Google Maps, order business
-logic, rider assignment logic, and production UI are all out of scope until
-the foundation milestone is verified working.
+**Planned for the MVP:** phone OTP + JWT auth (customers, vendors); admin
+email + password; vendor menu and image management; vendor location;
+customer ordering with map-pin addresses; Paystack checkout; order tracking;
+FCM push to customer and vendor apps; admin oversight of vendors, orders and
+riders; manual rider assignment and admin-recorded delivery progress;
+reviews.
+
+**Deferred:** rider app and rider login; automatic dispatch/matching; live
+rider location tracking; route optimisation and Routes API distance/ETA;
+Places autocomplete (re-assess after launch); admin browser push; diSHip
+Kitchen (Phase 2).
