@@ -51,7 +51,7 @@ longer needs a `User` account: it carries its own `fullName` and `phone`, and
 ## Monorepo layout
 
 ```
-gooChop/
+diSHip/
 ├── apps/
 │   ├── customer-app/     Flutter - customers (Android, iOS, Web)
 │   ├── vendor-app/       Flutter - vendors (Android, iOS, Web)

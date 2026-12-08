@@ -53,7 +53,7 @@ Three interfaces, one central API, one database:
 ## Repository structure
 
 ```
-gooChop/
+diSHip/
 ├── apps/
 │   ├── customer-app/      Flutter - customers
 │   ├── vendor-app/        Flutter - vendors
@@ -188,7 +188,9 @@ flutter build ios --no-codesign    # macOS only
 The product's official name is **Dish Ship**, stylised **diSHip**. Use
 `diSHip` in every interface, page title, piece of metadata and customer-facing
 text; use `Dish Ship` where the full name is needed (for example legal text or
-a first mention). The product was previously called gooChop.
+a first mention). The product was previously called gooChop; this repository
+([NGOKrooz/diSHip](https://github.com/NGOKrooz/diSHip)) continues the full
+history of the former `NGOKrooz/gooChop` repository.
 
 Some technical identifiers keep the old `goochop` name on purpose. Renaming
 them would break existing setups or needs its own coordinated migration, and
@@ -200,7 +202,6 @@ none of them is shown to customers:
 | `"service": "goochop-api"` | `/api/v1/health` and `/health/ready` responses | Machine-readable API contract that monitors may match on |
 | `goochop` DB user, password and database; `goochop-*` containers and volumes | `infra/docker-compose.yml`, `DATABASE_URL` | Renaming volumes or the database would orphan existing local data |
 | `goochop_customer_app`, `goochop_vendor_app`, `GooChopCustomerApp`, `GooChopVendorApp` | Flutter `pubspec.yaml` names, root widget classes | Internal Dart identifiers. The store app IDs are a separate, open decision: see [docs/flutter-platforms.md](docs/flutter-platforms.md) |
-| `gooChop/` | Repository folder | Name of the local checkout and Git remote |
 
 ## Development principles
 
