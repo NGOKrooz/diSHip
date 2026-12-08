@@ -16,7 +16,7 @@ Kabba, Kogi State. The MVP has exactly **three interfaces**, **one central API**
 
 ```
  Customer app   (Flutter: Android, iOS, Web) ─┐
- Vendor app     (Flutter: Android, iOS, Web) ─┼─► goochop-api  /api/v1/  ─┬─► PostgreSQL  (source of truth)
+ Vendor app     (Flutter: Android, iOS, Web) ─┼─► goochop-api  /api/v1/  ─┬─► MongoDB     (source of truth; Atlas in production)
  Admin dashboard (React + Vite + TS: Web)    ─┘   Node + Express + TS      ├─► Redis       (ephemeral: OTP TTL, rate limits, queues)
                                                   Prisma ORM               └─► External: Firebase FCM, Google Maps,
                                                                                          Cloudinary, Termii, Paystack
@@ -43,10 +43,9 @@ owned by admin:
   `FAILED`/`CANCELLED`) in the dashboard on the rider's behalf.
 - Riders receive no push notifications from the platform.
 
-Since migration `20261112220500_rider_operational_identity`, a `Rider` no
-longer needs a `User` account: it carries its own `fullName` and `phone`, and
-`userId` is an optional link kept for a possible future rider app. See
-`docs/database.md`.
+A `Rider` has no `User` account: it carries its own `fullName` and unique
+`phone`. (The PostgreSQL schema kept an optional `userId` link for a possible
+future rider app; the MongoDB schema drops it. See `docs/database.md`.)
 
 ## Monorepo layout
 
@@ -62,9 +61,9 @@ diSHip/
 │   ├── shared-types/     TS types shared by API and admin dashboard
 │   └── ui-kit/           Draft design tokens
 ├── infra/
-│   └── docker-compose.yml  Postgres + Redis (local development)
+│   └── docker-compose.yml  MongoDB replica set + Redis (local development)
 └── docs/
-    ├── architecture.md, database.md, configuration.md, flutter-platforms.md
+    ├── architecture.md, database.md, mongodb-atlas.md, configuration.md, flutter-platforms.md
     └── integrations/     firebase.md, google-maps.md, cloudinary.md
 ```
 
@@ -99,8 +98,8 @@ Each domain module will contain `routes/`, `controller/`, `service/`,
 
 | Component | Status |
 |---|---|
-| API skeleton, `/api/v1/health`, `/api/v1/health/ready` (checks PostgreSQL) | Implemented |
-| Prisma schema + 2 migrations | Implemented |
+| API skeleton, `/api/v1/health`, `/api/v1/health/ready` (pings MongoDB, 5 s timeout) | Implemented |
+| Prisma schema on MongoDB (12 models, `db push`); PostgreSQL migrations archived | Implemented |
 | Admin dashboard shell (6 placeholder pages) | Implemented |
 | Customer / vendor Flutter `lib/` shells (placeholder screens) | Implemented |
 | Flutter `android/`, `ios/`, `web/` platform folders | Planned - not generated yet (see `docs/flutter-platforms.md`) |
@@ -113,7 +112,7 @@ Each domain module will contain `routes/`, `controller/`, `service/`,
 
 ## Data stores
 
-- **PostgreSQL** is the single source of truth for users, vendors, menus,
+- **MongoDB** (Atlas in production) is the single source of truth for users, vendors, menus,
   riders, orders, deliveries, payments and reviews. All money is integer kobo.
 - **Redis** holds only ephemeral, reconstructible data: OTP codes with a TTL,
   rate-limit counters, caches and job/notification queues. Losing Redis must
@@ -143,8 +142,11 @@ Details: `docs/integrations/firebase.md`, `docs/integrations/google-maps.md`,
   per-app backends and no microservices: one deployable, one schema, one
   place to enforce business rules.
 - **Express + TypeScript**: small team, well understood, minimal ceremony.
-- **Prisma + PostgreSQL**: orders, payments and status transitions must stay
-  consistent; Prisma gives type-safe queries and versioned migrations.
+- **Prisma + MongoDB (Atlas)**: Prisma gives type-safe queries, enforces the
+  relations and delete rules that MongoDB itself lacks, and runs multi-document
+  writes (orders, payments, status transitions) as transactions. The project
+  started on PostgreSQL; the schema moved to MongoDB with the same models and
+  rules (see `docs/database.md`).
 - **Flutter**: one codebase per mobile role (customer, vendor) covering
   Android, iOS and Web, without shipping vendor code to customers.
 - **No rider app in the MVP**: riders are few and coordinated by staff; a
@@ -159,12 +161,12 @@ Phone number -> OTP request -> OTP verification -> user lookup/creation -> JWT i
 ```
 
 - Customers and vendors: phone + OTP (Termii, behind a provider interface).
-- Admin: email + password.
+- Admin: email + password (stored in `AdminCredential`).
 - Riders: **no authentication** in the MVP.
 - RBAC roles: CUSTOMER, VENDOR, ADMIN in use; RIDER remains in the enum for a
   possible future rider app. Clients may never modify another user's or
   vendor's resources.
-- OTP codes live in Redis with a short TTL, never in PostgreSQL.
+- OTP codes live in Redis with a short TTL, never in the database.
 
 ## Order status transitions (planned)
 

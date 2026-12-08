@@ -90,5 +90,5 @@ Rules:
 - Optional `Address.landmark String?` - if `line2` is not enough for
   landmark directions.
 
-Add these in the vendor/address implementation phase, with approval, as a
-new additive migration.
+Add these in the vendor/address implementation phase, with approval, as
+optional fields applied with `prisma db push`.

@@ -119,15 +119,15 @@ Rules:
 ### Token storage (proposed schema - NOT created)
 
 This depends on authentication, so it belongs in the auth/notifications
-phase and needs approval before a migration is written:
+phase and needs approval before it is added to the schema:
 
 ```prisma
 enum DevicePlatform { ANDROID IOS WEB }
 enum ClientApp      { CUSTOMER VENDOR }
 
 model DeviceToken {
-  id         String         @id @default(cuid())
-  userId     String
+  id         String         @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String         @db.ObjectId
   user       User           @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   token      String         @unique
   platform   DevicePlatform

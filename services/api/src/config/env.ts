@@ -15,7 +15,9 @@ export const env = {
   port: Number(process.env.PORT ?? 4000),
   apiBasePath: process.env.API_BASE_PATH ?? "/api/v1",
   apiPublicUrl: process.env.API_PUBLIC_URL,
-  databaseUrl: process.env.DATABASE_URL,
+  // MongoDB connection string, read by Prisma. Required in production so a
+  // misconfigured deploy fails at startup instead of on the first request.
+  databaseUrl: process.env.NODE_ENV === "production" ? required("DATABASE_URL") : process.env.DATABASE_URL,
   redisUrl: process.env.REDIS_URL,
   jwtSecret: process.env.NODE_ENV === "production" ? required("JWT_SECRET") : process.env.JWT_SECRET ?? "dev-secret",
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "7d",

@@ -15,6 +15,7 @@
     "build:api": "npm run build --workspace=services/api",
     "build:admin": "npm run build --workspace=apps/admin-dashboard",
     "build": "npm run build:api && npm run build:admin",
+    "db:push": "npm run db:push --workspace=services/api",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down"
   }

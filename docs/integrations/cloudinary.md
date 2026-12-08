@@ -54,7 +54,7 @@ the API on Render), but **only with parameters the API has signed**:
 3. Client  -> POST https://api.cloudinary.com/v1_1/<cloudName>/image/upload  (file + signed params)
 4. Client  -> POST /api/v1/uploads/confirm  { purpose, targetId, publicId, version, signature }
               API verifies Cloudinary's response signature (or fetches the asset via the Admin API),
-              checks folder prefix, format, size and dimensions, then saves publicId to PostgreSQL.
+              checks folder prefix, format, size and dimensions, then saves publicId to MongoDB.
               Anything that fails the checks is deleted from Cloudinary.
 ```
 
@@ -75,7 +75,7 @@ the API on Render), but **only with parameters the API has signed**:
 | Max dimensions | Incoming transformation (e.g. limit to 1600x1600) in signed params, so stored originals stay small |
 | Content type spoofing | Cloudinary parses the image; non-images fail upload |
 
-## 5. Storing references in PostgreSQL
+## 5. Storing references in the database
 
 Store the Cloudinary **`publicId`** (and optionally `version` for cache
 busting), not a full URL. Delivery URLs are built at read time with
@@ -83,7 +83,7 @@ transformations such as `f_auto,q_auto,w_<size>`, so image sizes can change
 without a data migration.
 
 Proposed fields (NOT created - add with approval in the vendor/menu phase,
-as an additive migration):
+applied with `prisma db push`):
 
 ```prisma
 model Vendor {

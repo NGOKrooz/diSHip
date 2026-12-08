@@ -24,7 +24,7 @@ Three interfaces, one central API, one database:
 
 ```
  Customer app    (Flutter: Android, iOS, Web) ─┐
- Vendor app      (Flutter: Android, iOS, Web) ─┼─► goochop-api /api/v1/ ─┬─► PostgreSQL (source of truth)
+ Vendor app      (Flutter: Android, iOS, Web) ─┼─► goochop-api /api/v1/ ─┬─► MongoDB (source of truth)
  Admin dashboard (React + Vite + TS: Web)     ─┘                          ├─► Redis
                                                                           └─► Firebase FCM, Google Maps, Cloudinary,
                                                                               Termii, Paystack
@@ -44,11 +44,11 @@ Three interfaces, one central API, one database:
 | Mobile + web clients | Flutter / Dart (customer, vendor) |
 | Admin | React 19, Vite, TypeScript, React Router |
 | API | Node.js, Express, TypeScript (`/api/v1/`) |
-| Database | PostgreSQL 16 via Prisma 5 |
+| Database | MongoDB via Prisma 5 (MongoDB Atlas in production, MongoDB 8 in Docker locally) |
 | Cache / queues | Redis 7 |
 | Integrations | Firebase Cloud Messaging, Google Maps, Cloudinary, Termii (OTP), Paystack (payments) |
 | Local infra | Docker Compose |
-| Deployment (planned) | API on Render, admin on Vercel |
+| Deployment (planned) | API on Render, admin on Vercel, database on MongoDB Atlas |
 
 ## Repository structure
 
@@ -60,15 +60,16 @@ diSHip/
 │   └── admin-dashboard/   React + Vite + TypeScript - admin (incl. rider management)
 ├── services/
 │   └── api/               goochop-api: Express + TypeScript + Prisma
-│       └── prisma/        schema.prisma + migrations/
+│       └── prisma/        schema.prisma (+ archived PostgreSQL migrations/)
 ├── packages/
 │   ├── shared-types/      TS types shared by API and admin dashboard
 │   └── ui-kit/            Draft design tokens (palette not final)
 ├── infra/
-│   └── docker-compose.yml Postgres + Redis with persistent volumes
+│   └── docker-compose.yml MongoDB (replica set) + Redis for local development
 ├── docs/
 │   ├── architecture.md    System design, boundaries, MVP vs deferred
-│   ├── database.md        Models, rider/delivery model, migrations
+│   ├── database.md        Models, MongoDB rules, schema workflow
+│   ├── mongodb-atlas.md   Creating and connecting the Atlas database
 │   ├── configuration.md   Environment variables, secrets, Render/Vercel
 │   ├── flutter-platforms.md  Android/iOS/Web setup for the Flutter apps
 │   └── integrations/      firebase.md, google-maps.md, cloudinary.md
@@ -84,7 +85,7 @@ Flutter apps are independent Dart projects managed with `flutter`.
 | Tool | Needed for |
 |---|---|
 | Node.js 20+ (22 LTS recommended) and npm 10+ | API, admin, Prisma |
-| Docker Desktop (or local PostgreSQL 16 + Redis 7) | Local database and Redis |
+| Docker Desktop, or a MongoDB Atlas dev cluster (+ local Redis 7) | Local database and Redis |
 | Flutter SDK 3.x (Dart >= 3.3) | Customer and vendor apps |
 | Android SDK / Android Studio | Android builds |
 | macOS + Xcode | iOS builds (cannot be built on Windows/Linux) |
@@ -97,12 +98,16 @@ Flutter apps are independent Dart projects managed with `flutter`.
 npm ci            # exact install from package-lock.json (use npm install only to change deps)
 ```
 
-### 2. Start PostgreSQL and Redis
+### 2. Start MongoDB and Redis
 
 ```bash
 npm run infra:up      # docker compose -f infra/docker-compose.yml up -d
 npm run infra:down    # stop; named volumes (data) are kept
 ```
+
+The MongoDB container is a single-node replica set (Prisma requires one).
+To use a MongoDB Atlas cluster instead, see
+[docs/mongodb-atlas.md](docs/mongodb-atlas.md).
 
 ### 3. Configure environment
 
@@ -118,11 +123,11 @@ secret-handling rules: [docs/configuration.md](docs/configuration.md).
 ### 4. Database
 
 ```bash
-cd services/api
-npx prisma generate
-npx prisma migrate deploy    # applies committed migrations; never resets data
-npx prisma migrate status
+npm run db:push      # prisma db push: creates collections + indexes, generates Prisma Client
 ```
+
+MongoDB uses `prisma db push`, not Prisma Migrate. Schema workflow and data
+rules: [docs/database.md](docs/database.md).
 
 ### 5. Run
 
@@ -136,7 +141,7 @@ curl http://localhost:4000/api/v1/health
 # {"status":"ok","service":"goochop-api"}
 curl http://localhost:4000/api/v1/health/ready
 # 200 {"status":"ok",...,"dependencies":{"database":"ok"}}
-# 503 {"status":"degraded",...,"dependencies":{"database":"error"}} when PostgreSQL is unreachable
+# 503 {"status":"degraded",...,"dependencies":{"database":"error"}} when MongoDB is unreachable (within ~5 s)
 ```
 
 ### 6. Flutter apps
@@ -159,8 +164,7 @@ npm run build:admin
 npm run build            # both
 
 cd services/api
-DATABASE_URL=... npx prisma validate
-npx prisma migrate status
+npx prisma validate      # needs DATABASE_URL set to a mongodb:// URL
 
 # Flutter (per app, after platform generation)
 flutter analyze
@@ -174,7 +178,7 @@ flutter build ios --no-codesign    # macOS only
 | Area | Status |
 |---|---|
 | API skeleton, health + readiness endpoints | Implemented |
-| Prisma schema, migrations (`init`, `rider_operational_identity`) | Implemented |
+| Prisma schema on MongoDB (12 models, applied with `db push`) | Implemented; PostgreSQL migrations archived |
 | Admin dashboard shell, Flutter `lib/` shells | Implemented (placeholder screens) |
 | Flutter Android/iOS/Web platform folders | Planned (needs Flutter SDK) |
 | Firebase FCM, Google Maps, Cloudinary | Configuration-ready (env vars + docs, no code) |
@@ -200,7 +204,7 @@ none of them is shown to customers:
 |---|---|---|
 | `goochop-app`, `goochop-api`, `@goochop/*` | npm package names, `package-lock.json`, `--workspace` scripts | Renaming requires regenerating the lockfile and workspace links; no user impact |
 | `"service": "goochop-api"` | `/api/v1/health` and `/health/ready` responses | Machine-readable API contract that monitors may match on |
-| `goochop` DB user, password and database; `goochop-*` containers and volumes | `infra/docker-compose.yml`, `DATABASE_URL` | Renaming volumes or the database would orphan existing local data |
+| `goochop-redis` container, `goochop-redis-data` volume | `infra/docker-compose.yml` | Renaming the volume would orphan existing local Redis data |
 | `goochop_customer_app`, `goochop_vendor_app`, `GooChopCustomerApp`, `GooChopVendorApp` | Flutter `pubspec.yaml` names, root widget classes | Internal Dart identifiers. The store app IDs are a separate, open decision: see [docs/flutter-platforms.md](docs/flutter-platforms.md) |
 
 ## Development principles
@@ -215,6 +219,9 @@ none of them is shown to customers:
   the client.
 - Third-party secrets live only in the API's environment; clients hold only
   public or restricted keys.
-- Migrations are append-only; never edit an applied migration or reset a
-  database that holds data.
+- Schema changes go through `schema.prisma` and `prisma db push`, never with
+  `--accept-data-loss` in production. Existing documents are backfilled with
+  a reviewed script, never fixed by dropping data.
+- Every database write goes through Prisma Client, which enforces relations
+  and delete rules (MongoDB has no foreign keys).
 - The brand palette in `packages/ui-kit` is a draft.

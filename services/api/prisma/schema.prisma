@@ -1,12 +1,24 @@
-// diSHip (Dish Ship) - initial data model
+// diSHip (Dish Ship) - data model (MongoDB)
 // Money is always stored as integer kobo (NGN minor unit), never float.
+//
+// MongoDB notes (details: docs/database.md):
+// - Schema changes are applied with `prisma db push`; Prisma Migrate does not
+//   support MongoDB. prisma/migrations/ is the archived PostgreSQL history.
+// - IDs are ObjectIds, exposed to TypeScript as 24-character hex strings.
+// - MongoDB has no foreign keys: relations and the onDelete rules below are
+//   enforced by Prisma Client, so every write must go through Prisma and use
+//   `connect` (which checks that the referenced document exists).
+// - Never put @unique on an optional field: MongoDB indexes a missing value
+//   as null, so a plain unique index would allow only one document without
+//   the field. Optional one-to-one links are modelled as separate documents
+//   with required unique keys instead (see AdminCredential).
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mongodb"
   url      = env("DATABASE_URL")
 }
 
@@ -51,17 +63,16 @@ enum PaymentProvider {
 // ---------------------------------------------------------------------------
 // Identity
 // ---------------------------------------------------------------------------
-// Auth model: CUSTOMER/VENDOR/RIDER authenticate via phone -> OTP -> JWT
-// (OTP codes themselves live in Redis, never in Postgres). ADMIN authenticates
-// via email + password -> JWT. passwordHash is optional because only ADMIN
-// users set one; phoneVerifiedAt is optional because it is only populated
-// once the phone number has completed OTP verification at least once.
+// Auth model: CUSTOMER/VENDOR authenticate via phone -> OTP -> JWT (OTP codes
+// live in Redis, never in the database). ADMIN authenticates via email +
+// password -> JWT, using an AdminCredential. phoneVerifiedAt is optional
+// because it is only set once the phone number has completed OTP
+// verification. RIDER stays in the enum for a possible future rider app;
+// riders do not sign in in the MVP.
 
 model User {
-  id              String    @id @default(cuid())
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
   phone           String    @unique
-  email           String?   @unique
-  passwordHash    String?
   phoneVerifiedAt DateTime?
   fullName        String?
   role            UserRole
@@ -69,14 +80,27 @@ model User {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  vendor        Vendor?
-  rider         Rider?
-  addresses     Address[]
-  orders        Order[]              @relation("CustomerOrders")
-  reviews       Review[]
-  statusChanges OrderStatusHistory[] @relation("ChangedByUser")
+  adminCredential AdminCredential?
+  vendor          Vendor?
+  addresses       Address[]
+  orders          Order[]              @relation("CustomerOrders")
+  reviews         Review[]
+  statusChanges   OrderStatusHistory[] @relation("ChangedByUser")
 
   @@index([role])
+}
+
+// Email + password login for ADMIN users only. Kept out of User so that email
+// can be required and unique here (customers and vendors have no email).
+// Store email lowercased; the API must only create these for ADMIN users.
+model AdminCredential {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String   @unique @db.ObjectId
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 // ---------------------------------------------------------------------------
@@ -84,8 +108,8 @@ model User {
 // ---------------------------------------------------------------------------
 
 model Vendor {
-  id           String   @id @default(cuid())
-  ownerId      String   @unique
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  ownerId      String   @unique @db.ObjectId
   owner        User     @relation(fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   businessName String
   description  String?
@@ -101,8 +125,8 @@ model Vendor {
 }
 
 model MenuItem {
-  id          String   @id @default(cuid())
-  vendorId    String
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  vendorId    String   @db.ObjectId
   vendor      Vendor   @relation(fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   name        String
   description String?
@@ -119,16 +143,15 @@ model MenuItem {
 // ---------------------------------------------------------------------------
 // Riders
 // ---------------------------------------------------------------------------
-// MVP: riders are operational records managed by admin. They do not sign in,
-// so a Rider carries its own name/phone and does not require a User account.
-// userId stays as an optional link for a possible future rider-facing app.
+// MVP: riders are operational records managed by admin. They do not sign in
+// and have no User account. If a rider app is built later, link riders to
+// users with a separate document holding required, unique riderId + userId
+// (the AdminCredential pattern), not an optional unique field here.
 
 model Rider {
-  id        String   @id @default(cuid())
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
   fullName  String
   phone     String   @unique
-  userId    String?  @unique
-  user      User?    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   isActive  Boolean  @default(true)
   isOnline  Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -144,8 +167,8 @@ model Rider {
 // ---------------------------------------------------------------------------
 
 model Address {
-  id        String   @id @default(cuid())
-  userId    String
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
   user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   label     String?
   line1     String
@@ -167,12 +190,12 @@ model Address {
 // ---------------------------------------------------------------------------
 
 model Order {
-  id                String  @id @default(cuid())
-  customerId        String
+  id                String  @id @default(auto()) @map("_id") @db.ObjectId
+  customerId        String  @db.ObjectId
   customer          User    @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  vendorId          String
+  vendorId          String  @db.ObjectId
   vendor            Vendor  @relation(fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  deliveryAddressId String
+  deliveryAddressId String  @db.ObjectId
   deliveryAddress   Address @relation(fields: [deliveryAddressId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   status OrderStatus @default(PENDING)
@@ -193,13 +216,14 @@ model Order {
   @@index([status])
   @@index([vendorId])
   @@index([customerId])
+  @@index([deliveryAddressId])
 }
 
 model OrderItem {
-  id             String   @id @default(cuid())
-  orderId        String
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  orderId        String   @db.ObjectId
   order          Order    @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  menuItemId     String
+  menuItemId     String   @db.ObjectId
   menuItem       MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   // Snapshot of the menu item's name at order time, so a historical order
   // stays readable even after the MenuItem is renamed, deactivated, or
@@ -221,11 +245,11 @@ model OrderItem {
 // source of truth for "who is delivering this order right now."
 
 model Delivery {
-  id      String @id @default(cuid())
-  orderId String @unique
+  id      String @id @default(auto()) @map("_id") @db.ObjectId
+  orderId String @unique @db.ObjectId
   order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
-  riderId String?
+  riderId String? @db.ObjectId
   rider   Rider?  @relation(fields: [riderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   status DeliveryStatus @default(PENDING)
@@ -245,17 +269,18 @@ model Delivery {
 }
 
 model OrderStatusHistory {
-  id          String       @id @default(cuid())
-  orderId     String
+  id          String       @id @default(auto()) @map("_id") @db.ObjectId
+  orderId     String       @db.ObjectId
   order       Order        @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   fromStatus  OrderStatus?
   toStatus    OrderStatus
-  changedById String?
+  changedById String?      @db.ObjectId
   changedBy   User?        @relation("ChangedByUser", fields: [changedById], references: [id], onDelete: SetNull, onUpdate: Cascade)
   note        String?
   createdAt   DateTime     @default(now())
 
   @@index([orderId])
+  @@index([changedById])
 }
 
 // ---------------------------------------------------------------------------
@@ -263,10 +288,11 @@ model OrderStatusHistory {
 // ---------------------------------------------------------------------------
 
 model Payment {
-  id         String          @id @default(cuid())
-  orderId    String          @unique
+  id         String          @id @default(auto()) @map("_id") @db.ObjectId
+  orderId    String          @unique @db.ObjectId
   order      Order           @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   provider   PaymentProvider @default(PAYSTACK)
+  // Unique, so it doubles as the lookup index and the webhook idempotency key.
   reference  String          @unique
   amountKobo Int
   status     PaymentStatus   @default(PENDING)
@@ -275,7 +301,6 @@ model Payment {
   updatedAt  DateTime        @updatedAt
 
   @@index([status])
-  @@index([reference])
 }
 
 // ---------------------------------------------------------------------------
@@ -283,10 +308,10 @@ model Payment {
 // ---------------------------------------------------------------------------
 
 model Review {
-  id        String   @id @default(cuid())
-  orderId   String   @unique
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  orderId   String   @unique @db.ObjectId
   order     Order    @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  authorId  String
+  authorId  String   @db.ObjectId
   author    User     @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   rating    Int
   comment   String?
