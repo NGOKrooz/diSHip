@@ -128,13 +128,9 @@ git push
 
 Details: [flutter-platforms.md](flutter-platforms.md).
 
-### 8. Optional: GitHub Actions secret for APK builds
-
-Only if the repository is **private** (see
-[Testing installed apps](#testing-installed-apps-against-the-codespace-api)):
-GitHub → repository → **Settings → Secrets and variables → Actions → New
-repository secret** `DEV_ACCESS_TOKEN`, with the same value as the
-Codespaces secret.
+Do **not** add `DEV_ACCESS_TOKEN` (or any other secret) to GitHub Actions or
+Codemagic. Builds never contain it; see
+[Testing installed apps](#testing-installed-apps-against-the-codespace-api).
 
 ## Start, stop and resume
 
@@ -184,22 +180,37 @@ sign in to GitHub when asked. The web apps call the API on their own address
 (`/api/v1`), and their dev server forwards those calls to port 4000 inside
 the Codespace, so **the API port stays private and no CORS setup is needed**.
 
-Leave 5173, 8080 and 8081 private. The Flutter debug builds include the
-development token (that is how their API calls pass the API's token check),
-so making 8080/8081 public would expose it.
+Leave 5173, 8080 and 8081 private. The Flutter **debug** web builds served
+there include the development token (the Flutter proxy cannot add headers, so
+that is how their API calls pass the API's token check), so making 8080/8081
+public would expose it. Release builds never include it.
 
 The first load of a Flutter debug build on a phone is slow (it loads many
 files); release builds from GitHub Actions are much smaller.
 
 ## Testing installed apps against the Codespace API
 
-An installed APK (or, later, a TestFlight build) is not a browser signed in
-to GitHub, so it cannot reach a private port. For this case only:
+**Rule: no app build contains a development credential.** APKs, iOS builds
+and web release builds are compiled without `DEV_ACCESS_TOKEN`, whether the
+repository is public or private: anything inside an app can be extracted from
+it, and a shared secret cannot be withdrawn from devices it was copied to.
+`lib/core/api_config.dart` forces the token to an empty string in every
+release or profile build, and the build workflows use no secrets at all.
+
+An installed app is not a browser signed in to GitHub, so it cannot reach a
+private port, and with the port public it gets `401` without a token. Until
+that is solved properly, test like this:
+
+| What you want to test | How |
+|---|---|
+| Screens, navigation, device behaviour (the apps do not call the API yet) | Install the APK. No API access needed |
+| Anything that calls the API, on a phone | The Flutter **web** app in the phone's browser over the private ports ([previous section](#previewing-in-a-browser-computer-or-phone)). No public port, nothing distributed |
+| The API itself, from outside the Codespace | `npm run api:public`, then `curl -H "X-Dev-Access-Token: ..."` from the Codespace terminal or your laptop; `npm run api:private` afterwards |
 
 ```bash
 npm run dev:api        # must already be running, with DEV_ACCESS_TOKEN set
 npm run api:public     # refuses unless the API rejects requests without the token
-# prints the API base URL for installed apps: https://<codespace-name>-4000.app.github.dev/api/v1
+# prints the API base URL: https://<codespace-name>-4000.app.github.dev/api/v1
 ...test...
 npm run api:private    # as soon as you are done
 ```
@@ -209,21 +220,28 @@ request except the plain liveness check (`GET /api/v1/health`) must carry
 the `X-Dev-Access-Token` header, or the API answers 401. CORS and Origin
 checks are not used as protection: apps and scripts can send any Origin.
 
-The Codespace name does not change when you stop and start it, so an APK
-built with this address keeps working whenever the Codespace is running and
-the port is public. Port visibility can reset after a restart: check with
-`npm run api:port-status`.
+### Recommended approach once installed apps call the API (not built yet)
 
-**The repository is public.** Anyone can download Actions artifacts of a
-public repository, so the workflow refuses to embed the token in an APK while
-the repository is public. Without the token, an installed APK can reach only
-the liveness check. To test installed apps against the API, make the
-repository private (repository → Settings → General → Danger Zone → Change
-visibility). Private repositories get 2,000 free Actions minutes per month on
-GitHub Free, which is far more than these manual builds need. Treat an APK
-that contains the token as confidential: give it only to your testers, and
-rotate the token (change the secrets, restart the API) when testing ends or if
-an APK leaks.
+When the apps get their first API calls, add this before testing them as
+installed builds:
+
+1. **Runtime entry, not build-time:** a *Developer settings* screen that
+   exists only in development builds (switched on by a non-secret flag such
+   as `--dart-define=DEV_TOOLS=true`), where the tester pastes the API URL and
+   a device token. The token is kept in memory, or in Android Keystore-backed
+   storage, never in the APK.
+2. **Short-lived, per-device tokens:** a Codespace command (for example
+   `npm run dev:device-token -- --hours 8 --label pixel-7`) prints a token
+   made of an expiry time, a label and an HMAC-SHA256 signature keyed with
+   `DEV_ACCESS_TOKEN`. The API accepts the master token (used only by the dev
+   server proxies) or an unexpired signed token. The master token never leaves
+   the Codespace; a leaked device token expires by itself; changing the master
+   token revokes every device token at once. To get a token onto the phone,
+   open the Codespace in the phone's browser (GitHub sign-in) and copy it from
+   the terminal, so it never goes through chat or email.
+3. **Public port only during a session**, as above.
+4. **Retire it** when real authentication (phone OTP + JWT) and a staging API
+   exist; installed apps then need no development credential at all.
 
 ## Building apps for phones
 
@@ -235,8 +253,10 @@ GitHub → repository → **Actions → Flutter builds → Run workflow**:
 |---|---|
 | `app` | `both`, `customer` or `vendor` |
 | `target` | `web`, `android-apk` or `web-and-android-apk` |
-| `api_base_url` | For APKs: the address printed by `npm run api:public`. Empty = `/api/v1` (fine for a compile check) |
-| `embed_dev_token` | Tick only for APKs that must call the API (private repository only) |
+| `api_base_url` | For APKs: the address printed by `npm run api:public` (host and path only). Empty = `/api/v1` (fine for a compile check) |
+
+The workflow uses no secrets and has read-only access to the repository. It
+cannot embed a token, and it cannot change or push files.
 
 Each run analyzes and tests the app, builds, and attaches the result to the
 run page (**Artifacts**, kept 3 days): `diship-<app>-android-apk` (a zip
@@ -283,8 +303,11 @@ Installing on real iPhones needs TestFlight, which needs:
    API key** (role: App Manager). In Codemagic → Team integrations, add it
    under the name `diship-asc-key`.
 4. Codemagic → application → **Environment variables**: a group `diship_dev`
-   with `API_BASE_URL` (and `DEV_ACCESS_TOKEN`, marked secure, if the build
-   must call the dev API).
+   with `API_BASE_URL` only. Never add `DEV_ACCESS_TOKEN`: it would be
+   compiled into the app (and release builds ignore it anyway). Installed
+   iPhone builds follow the same
+   [runtime approach](#recommended-approach-once-installed-apps-call-the-api-not-built-yet)
+   as APKs.
 5. The `ios/` folders committed (one-time setup, step 7).
 6. Uncomment `ios-testflight-customer` in `codemagic.yaml` (and copy it for
    the vendor app). Start it by hand. Codemagic signs the app automatically
@@ -366,17 +389,26 @@ Codespace. That is acceptable there, but do not paste their output anywhere.
   `diship_dev`. The connection string exists only as a Codespaces secret
   (and later as a Render secret).
 - **API port 4000:** private by default (only you, through GitHub sign-in).
-  It is public only while you test installed apps, and then the API requires
+  It is public only during a test session, and then the API requires
   `X-Dev-Access-Token` on everything except the liveness check. The token is
   compared in constant time, never logged, must be 32+ characters, and the
-  API refuses to start with it in production.
+  API refuses to start with it in production. It is an extra gate, not
+  authentication: it identifies no user and grants no permission.
+- **Development token location:** only in the Codespaces secret, the API
+  process, the admin dev server's proxy (server-side), and the Flutter
+  **debug** web builds served on private ports. Never in an APK, iOS build,
+  web release build, Actions or Codemagic secret, or committed file.
 - **CORS is not access control.** The API sends CORS headers only to origins
   listed in `CORS_ORIGINS` (none by default), and browser dev servers use
   same-origin proxies instead. Real protection comes from the token, and
   later from user authentication.
-- **No secrets in Git:** `.env*` files, backups, keystores and signing files
-  are gitignored. Secrets live in Codespaces, Actions and Codemagic secret
-  stores only.
+- **No secrets in Git or build logs:** `.env*` files, backups, keystores,
+  signing files and Flutter's `build/` and `.dart_tool/` outputs (which record
+  dart-defines) are gitignored. The GitHub Actions workflow references no
+  secrets, checks out without keeping Git credentials, and has read-only
+  repository access, so it cannot print, embed or commit one. Development
+  secrets live only in Codespaces secrets; later, the Apple signing key lives
+  only in Codemagic.
 
 ## Future: automating the Atlas IP entry
 
@@ -409,6 +441,6 @@ until it is worth it.
 | Ports panel: the page shows a GitHub sign-in or a 404 for a private port on the phone | Sign in to GitHub in that browser as the Codespace owner. Private ports are only for the owner |
 | `npm run api:public` says it could not change the visibility | Ports panel → right-click port 4000 → **Port Visibility → Public** (and back to **Private** afterwards) |
 | APK: "App not installed" | Uninstall the previous diSHip build first (each CI build has a different debug signature) |
-| APK opens but every API call fails | The port is private again (`npm run api:port-status`), the API is not running, the Codespace is stopped, or the APK was built without the token |
-| Actions run fails at "Check inputs" | `api_base_url` must start with `https://`; `embed_dev_token` is refused while the repository is public |
+| APK gets 401 from the API | Expected: installed builds carry no development token. See [Testing installed apps](#testing-installed-apps-against-the-codespace-api) |
+| Actions run fails at "Check inputs" | `api_base_url` must be a plain `https://` URL: host and path, no credentials or query string |
 | Running out of Codespaces hours or storage | See [Costs and storage](#costs-and-storage): stop or delete Codespaces, `flutter clean` |

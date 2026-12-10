@@ -50,7 +50,8 @@ workflows:
   #       distribution_type: app_store
   #       bundle_identifier: com.diship.customer
   #     groups:
-  #       - diship_dev                      # API_BASE_URL (and DEV_ACCESS_TOKEN if used)
+  #       - diship_dev                      # API_BASE_URL only. Never add DEV_ACCESS_TOKEN
+  #                                         # or any other secret: it would be compiled into the IPA.
   #   scripts:
   #     - name: Use signing profiles
   #       script: xcode-project use-profiles

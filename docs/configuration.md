@@ -20,9 +20,9 @@ take precedence over a `.env` file:
 | `JWT_SECRET` | No (auth not implemented yet) | API |
 | `DEV_ACCESS_TOKEN` | Yes before making the API port public | API guard, admin Vite proxy, Flutter dev builds |
 
-The same `DEV_ACCESS_TOKEN` can also be added as a GitHub Actions repository
-secret, for APK builds that embed it (refused while the repository is
-public). Guide: [cloud-development.md](cloud-development.md).
+`DEV_ACCESS_TOKEN` is never added to GitHub Actions or Codemagic, and never
+compiled into an APK, iOS or web release build. Guide:
+[cloud-development.md](cloud-development.md#security-model).
 
 ## Backend variables (`services/api`)
 

@@ -23,8 +23,10 @@ cd "$APP_DIR"
 flutter pub get >/dev/null
 
 # Same-origin API path by default (proxied to the API). DEV_ACCESS_TOKEN, when
-# set as a Codespaces secret, is compiled into this debug web build so the app
-# can call the guarded API; the build is only served on a private port.
+# set as a Codespaces secret, is compiled into this DEBUG web build so the app
+# can call the guarded API (the Flutter proxy cannot add headers). The build is
+# only served on a private port (owner-only); keep ports 8080/8081 private.
+# Release builds ignore the value (lib/core/api_config.dart).
 DEFINES="--dart-define=API_BASE_URL=${API_BASE_URL:-/api/v1}"
 if [ -n "${DEV_ACCESS_TOKEN:-}" ]; then
   DEFINES="$DEFINES --dart-define=DEV_ACCESS_TOKEN=$DEV_ACCESS_TOKEN"

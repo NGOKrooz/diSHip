@@ -21,11 +21,11 @@ on:
         description: "APK only: API address compiled into the app, e.g. https://<codespace>-4000.app.github.dev/api/v1 (empty = /api/v1)"
         required: false
         default: ""
-      embed_dev_token:
-        description: "APK only: compile the DEV_ACCESS_TOKEN repository secret into the APK (refused while the repository is public)"
-        type: boolean
-        default: false
 
+# No secrets are used by this workflow, and none may be added: anything
+# compiled into an app (APK, web build) can be extracted from it, and build
+# artifacts are downloadable. DEV_ACCESS_TOKEN in particular is never embedded
+# in a build (docs/cloud-development.md#security-model).
 permissions:
   contents: read
 
@@ -49,19 +49,18 @@ jobs:
       BUILD_WEB: ${{ inputs.target != 'android-apk' }}
       BUILD_APK: ${{ inputs.target != 'web' }}
       API_BASE_URL: ${{ inputs.api_base_url }}
-      EMBED_DEV_TOKEN: ${{ inputs.embed_dev_token }}
-      REPO_IS_PRIVATE: ${{ github.event.repository.private }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
+      # The URL is compiled into the app, so it may hold only a host and path:
+      # no user:password@, query string or fragment that could carry a secret.
       - name: Check inputs
         working-directory: .
         run: |
           if [ -n "$API_BASE_URL" ] && ! printf '%s' "$API_BASE_URL" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/_.-]*$'; then
-            echo "::error::api_base_url must be an https:// URL"; exit 1
-          fi
-          if [ "$EMBED_DEV_TOKEN" = "true" ] && [ "$REPO_IS_PRIVATE" != "true" ]; then
-            echo "::error::Refusing to embed DEV_ACCESS_TOKEN: artifacts of a public repository can be downloaded by any GitHub user."; exit 1
+            echo "::error::api_base_url must be a plain https:// URL (host and path only)"; exit 1
           fi
 
       - name: Read pinned Flutter version
@@ -106,14 +105,9 @@ jobs:
       # Android phone), signed with a throwaway debug key: for testing only.
       - name: Build Android APK
         if: env.BUILD_APK == 'true'
-        env:
-          DEV_ACCESS_TOKEN: ${{ inputs.embed_dev_token && secrets.DEV_ACCESS_TOKEN || '' }}
         run: |
-          DEFINES="--dart-define=API_BASE_URL=${API_BASE_URL:-/api/v1}"
-          if [ -n "$DEV_ACCESS_TOKEN" ]; then
-            DEFINES="$DEFINES --dart-define=DEV_ACCESS_TOKEN=$DEV_ACCESS_TOKEN"
-          fi
-          flutter build apk --release --target-platform android-arm64 $DEFINES
+          flutter build apk --release --target-platform android-arm64 \
+            "--dart-define=API_BASE_URL=${API_BASE_URL:-/api/v1}"
           mv build/app/outputs/flutter-apk/app-release.apk "build/diship-${{ matrix.app }}.apk"
 
       - uses: actions/upload-artifact@v4

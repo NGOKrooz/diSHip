@@ -11,7 +11,9 @@ function digest(value: string): Buffer {
  * must carry the shared token, except:
  * - GET <basePath>/health, the liveness probe, which reveals nothing;
  * - OPTIONS preflights, which browsers send without custom headers.
- * Comparison is constant-time on fixed-length digests. */
+ * Comparison is constant-time on fixed-length digests.
+ * This is an extra gate in front of the API, not authentication: a valid
+ * token must never identify a user or grant any permission. */
 export function devAccessTokenGuard(token: string, basePath: string): RequestHandler {
   const expected = digest(token);
   const livenessPaths = new Set([`${basePath}/health`, `${basePath}/health/`]);
