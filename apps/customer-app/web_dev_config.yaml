@@ -1,12 +1,14 @@
 # Flutter web development server (Flutter 3.38+), used by `npm run dev:customer`.
 # https://docs.flutter.dev/platform-integration/web/web-dev-config-file
 #
-# Requests to /api/... are forwarded unchanged to the API in the same
-# Codespace (http://localhost:4000/api/...). The app calls the API same-origin,
-# so the API port can stay private and no CORS is needed.
+# Requests to /api/... are forwarded unchanged to the development API proxy
+# (scripts/dev/api-proxy.mjs on 127.0.0.1:4001, started by flutter-web.sh),
+# which adds the development access token server-side and forwards to the API
+# (port 4000). The app calls the API same-origin, so the API port can stay
+# private, no CORS is needed, and the token never reaches the browser.
 server:
   host: "127.0.0.1"
   port: 8080
   proxy:
-    - target: "http://localhost:4000/"
+    - target: "http://127.0.0.1:4001/"
       prefix: "/api/"

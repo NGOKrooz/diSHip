@@ -158,15 +158,34 @@ Each in its own terminal (VS Code: **+** in the terminal panel):
 |---|---|---|
 | `npm run dev:api` | 4000 | API, restarts on save |
 | `npm run dev:admin` | 5173 | Admin dashboard (Vite); `/api` is proxied to port 4000 with the token added server-side |
-| `npm run dev:customer` | 8080 | Customer Flutter web app (debug); `/api/` is proxied to port 4000 |
-| `npm run dev:vendor` | 8081 | Vendor Flutter web app (debug); `/api/` is proxied to port 4000 |
+| `npm run dev:customer` | 8080 | Customer Flutter web app (debug); `/api/` goes through the development API proxy (below) to port 4000 |
+| `npm run dev:vendor` | 8081 | Vendor Flutter web app (debug); same |
 
 The Flutter commands compile on first start (a minute or two). After a code
 change, press `r` (hot reload) or `R` (hot restart) in that terminal, then
 refresh the browser if needed. `q` quits.
 
+**Development API proxy (port 4001, internal).** The Flutter dev server can
+forward `/api/` requests but cannot add headers, so `dev:customer` /
+`dev:vendor` start a small proxy (`scripts/dev/api-proxy.mjs`, Node only, no
+dependencies) on `127.0.0.1:4001`, unless it is already running. It adds the
+`X-Dev-Access-Token` header and forwards to the API:
+
+```
+browser -> :8080 / :8081 Flutter dev server -> 127.0.0.1:4001 proxy (adds token) -> :4000 API
+```
+
+The token stays in the proxy process. `flutter-web.sh` removes it from the
+environment before running Flutter, so the Flutter tool, its compilers and
+the web app never receive it. The proxy keeps running in the background
+until the Codespace stops. After changing the `DEV_ACCESS_TOKEN` secret,
+restart it: `pkill -f api-proxy.mjs`, then run `npm run dev:customer` again.
+Its log is `/tmp/diship-api-proxy.log` (start-up line and errors only, never
+the token). Port 4001 is not forwarded; never forward it or make it public.
+
 Other commands: `npm run db:push` (after editing `schema.prisma`),
-`npm run build`, `npm run db:backup`, `npm run api:port-status`.
+`npm run build`, `npm run db:backup`, `npm run api:port-status`,
+`npm run check:web-token` (below).
 
 ## Previewing in a browser (computer or phone)
 
@@ -177,13 +196,29 @@ port 5173, 8080 or 8081. The address looks like
 All ports are **private**: only you, signed in to GitHub, can open them. This
 works on your phone too: open the same address in the phone's browser and
 sign in to GitHub when asked. The web apps call the API on their own address
-(`/api/v1`), and their dev server forwards those calls to port 4000 inside
-the Codespace, so **the API port stays private and no CORS setup is needed**.
+(`/api/v1`), and their dev server forwards those calls inside the Codespace,
+so **the API port stays private and no CORS setup is needed**. No web app,
+debug or release, contains the development token: the admin's Vite proxy and
+the Flutter apps' API proxy add it on the server side.
 
-Leave 5173, 8080 and 8081 private. The Flutter **debug** web builds served
-there include the development token (the Flutter proxy cannot add headers, so
-that is how their API calls pass the API's token check), so making 8080/8081
-public would expose it. Release builds never include it.
+Leave 5173, 8080 and 8081 private. They do not expose the token, but their
+proxies add it to every API call, so anyone who could open them could use
+the API as you.
+
+To confirm the token is not in what the browser receives, run this in the
+Codespace while `dev:customer` / `dev:vendor` are running and after the
+apps have loaded once:
+
+```bash
+npm run check:web-token
+```
+
+It checks that the Flutter dev server processes and their compilers do not
+have the token in their environment or arguments, that no file in the apps'
+`lib/`, `web/`, `build/` or `.dart_tool/` contains it, and that nothing the
+dev servers deliver (the page and the JavaScript it references) contains it.
+It prints only locations, never the token, and exits with 1 if the token is
+found or 3 if a running server could not be checked.
 
 The first load of a Flutter debug build on a phone is slow (it loads many
 files); release builds from GitHub Actions are much smaller.
@@ -394,10 +429,13 @@ Codespace. That is acceptable there, but do not paste their output anywhere.
   compared in constant time, never logged, must be 32+ characters, and the
   API refuses to start with it in production. It is an extra gate, not
   authentication: it identifies no user and grants no permission.
-- **Development token location:** only in the Codespaces secret, the API
-  process, the admin dev server's proxy (server-side), and the Flutter
-  **debug** web builds served on private ports. Never in an APK, iOS build,
-  web release build, Actions or Codemagic secret, or committed file.
+- **Development token location:** only in the Codespaces secret and in three
+  server-side processes inside the Codespace: the API, the admin's Vite dev
+  server (its proxy), and the development API proxy for the Flutter apps.
+  Never in a browser, web app (debug or release), APK, iOS build, Actions or
+  Codemagic secret, log, or committed file. The proxies listen only inside
+  the Codespace, forward only `/api/...` to the local API, and replace any
+  token a client sends.
 - **CORS is not access control.** The API sends CORS headers only to origins
   listed in `CORS_ORIGINS` (none by default), and browser dev servers use
   same-origin proxies instead. Real protection comes from the token, and
@@ -434,7 +472,9 @@ until it is worth it.
 |---|---|
 | `/health/ready` returns 503, or `db:push` hangs then "Server selection timeout" | The Codespace IP is not (or no longer) on the Atlas access list: `npm run db:ip` and add it again. Also check that the cluster is not paused (Atlas can pause idle free clusters) |
 | "bad auth" | Wrong user or password in the `DATABASE_URL` secret, or the user lacks `readWrite` on `diship_dev` |
-| API answers 401 "Missing or invalid development access token" | Expected without the header. In the browser apps, check that the `DEV_ACCESS_TOKEN` secret is set and restart `dev:admin` / `dev:customer` |
+| API answers 401 "Missing or invalid development access token" | Expected without the header. In the browser apps: check that the `DEV_ACCESS_TOKEN` secret is set, restart `dev:admin`; for the Flutter apps also restart the proxy (`pkill -f api-proxy.mjs`, then `npm run dev:customer`), because it keeps the token it started with |
+| Flutter web app: API calls return 502 "Development API is not reachable" | The API is not running: `npm run dev:api`. Details in `/tmp/diship-api-proxy.log` |
+| `npm run check:web-token` reports FAIL | Stop the dev servers, rotate the token (change the Codespaces secret, reload the Codespace), and report how it got there |
 | API refuses to start: "DEV_ACCESS_TOKEN must be at least 32 characters" | Make the secret longer, then reload the Codespace |
 | `flutter: command not found` | Open a new terminal. If it persists: `bash scripts/flutter/install-flutter.sh` |
 | `npm run dev:customer` is slow on first start | Normal: the first debug compile takes a minute or two |

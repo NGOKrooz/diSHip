@@ -18,7 +18,7 @@ take precedence over a `.env` file:
 |---|---|---|
 | `DATABASE_URL` | Yes | API, Prisma, `npm run db:backup` |
 | `JWT_SECRET` | No (auth not implemented yet) | API |
-| `DEV_ACCESS_TOKEN` | Yes before making the API port public | API guard, admin Vite proxy, Flutter dev builds |
+| `DEV_ACCESS_TOKEN` | Yes before making the API port public | API guard, admin Vite proxy, Flutter development API proxy (`scripts/dev/api-proxy.mjs`); all server-side |
 
 `DEV_ACCESS_TOKEN` is never added to GitHub Actions or Codemagic, and never
 compiled into an APK, iOS or web release build. Guide:

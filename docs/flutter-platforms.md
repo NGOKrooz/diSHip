@@ -29,7 +29,7 @@ needed; see `docs/cloud-development.md`.
 |---|---|
 | `lib/` source, `pubspec.yaml` | **Implemented** (placeholder screens, named routes) |
 | `test/widget_test.dart`, `analysis_options.yaml` | **Implemented** (smoke test per app, `flutter_lints`) |
-| `lib/core/api_config.dart` | **Implemented**: `API_BASE_URL` and `DEV_ACCESS_TOKEN` dart-defines (not yet used by any screen). The token is debug-only: always empty in release and profile builds |
+| `lib/core/api_config.dart` | **Implemented**: `API_BASE_URL` dart-define (not yet used by any screen). No credential is part of any Flutter build |
 | `android/`, `ios/`, `web/` platform folders | **Generated on demand** by `scripts/flutter/create-platforms.sh`; generate once in a Codespace and commit them (below) |
 | Firebase / Google Maps native config | **Planned**, documented below and in `docs/integrations/` |
 
@@ -83,7 +83,7 @@ Secrets for native platforms are injected at build time and kept out of Git.
 | Setting | Android | iOS | Web |
 |---|---|---|---|
 | API base URL | `--dart-define=API_BASE_URL=https://.../api/v1` (absolute) | same | default `/api/v1` (same-origin; the dev server proxies it) |
-| Dev access token | Never (ignored in release builds; installed apps will get a runtime, short-lived token, see `docs/cloud-development.md`) | Never | Debug web dev server only: `npm run dev:<app>` passes it from the Codespaces secret |
+| Dev access token | Never in the build (installed apps will get a runtime, short-lived token, see `docs/cloud-development.md`) | Never | Never in the build: the Codespace API proxy adds it server-side (`scripts/dev/api-proxy.mjs`) |
 | Google Maps key | `MAPS_API_KEY` in `android/local.properties` (gitignored by Flutter) -> `manifestPlaceholders` -> `com.google.android.geo.API_KEY` meta-data in `AndroidManifest.xml` | `MAPS_API_KEY` in `ios/Flutter/Secrets.xcconfig` (gitignored at repo root) -> Info.plist -> `GMSServices.provideAPIKey` in `AppDelegate` | Maps JavaScript API `<script>` in `web/index.html`; substitute the per-environment browser key at build/deploy time |
 | Firebase | `android/app/google-services.json` | `ios/Runner/GoogleService-Info.plist` | `lib/firebase_options.dart` + `web/firebase-messaging-sw.js` |
 

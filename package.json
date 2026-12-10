@@ -20,6 +20,8 @@
     "db:ip": "bash scripts/db/atlas-ip.sh",
     "dev:customer": "bash scripts/dev/flutter-web.sh customer",
     "dev:vendor": "bash scripts/dev/flutter-web.sh vendor",
+    "dev:api-proxy": "node scripts/dev/api-proxy.mjs",
+    "check:web-token": "bash scripts/dev/check-web-token.sh",
     "api:public": "bash scripts/dev/api-port.sh public",
     "api:private": "bash scripts/dev/api-port.sh private",
     "api:port-status": "bash scripts/dev/api-port.sh status",

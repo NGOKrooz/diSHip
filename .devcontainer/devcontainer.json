@@ -47,7 +47,10 @@
     "4000": { "label": "API", "onAutoForward": "silent" },
     "5173": { "label": "Admin dashboard", "onAutoForward": "notify" },
     "8080": { "label": "Customer app (web)", "onAutoForward": "notify" },
-    "8081": { "label": "Vendor app (web)", "onAutoForward": "notify" }
+    "8081": { "label": "Vendor app (web)", "onAutoForward": "notify" },
+    // Internal development API proxy (scripts/dev/api-proxy.mjs): adds the
+    // token server-side. Never forward it or make it public.
+    "4001": { "label": "API proxy (internal, do not forward)", "onAutoForward": "ignore" }
   },
   // Flutter's debug service and other tools open random ports; do not forward them.
   "otherPortsAttributes": { "onAutoForward": "ignore" },

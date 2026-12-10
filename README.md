@@ -69,7 +69,8 @@ diSHip/
 │   └── docker-compose.yml MongoDB (replica set) + Redis for optional local development
 ├── scripts/
 │   ├── flutter/           install-flutter.sh, create-platforms.sh (com.diship.* app IDs)
-│   ├── dev/               flutter-web.sh, api-port.sh (Codespaces port visibility)
+│   ├── dev/               flutter-web.sh, api-proxy.mjs (adds the dev token server-side),
+│   │                      api-port.sh (port visibility), check-web-token.sh
 │   └── db/                backup.sh (mongodump), atlas-ip.sh (Atlas IP allowlisting help)
 ├── .devcontainer/         GitHub Codespaces definition (2-core, Node 24, Flutter)
 ├── .github/workflows/     flutter-builds.yml: manual web + Android APK builds
